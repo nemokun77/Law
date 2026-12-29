@@ -24,9 +24,8 @@ $("logout").onclick = () => signOut(auth);
 
 onAuthStateChanged(auth, (user) => {
   $("login").hidden = !!user;
-  $("app").hidden = $("logout").hidden = !user;
-  $("account").replaceChildren();
-  if (user) $("account").append(el("p", user.displayName, "card"), el("p", user.email, "card"));
+  $("app").hidden = !user;
+  $("user").textContent = user ? "أهلاً، " + (user.displayName || "") : "";
 });
 
 document.querySelectorAll("nav button").forEach((button) => {
@@ -35,6 +34,26 @@ document.querySelectorAll("nav button").forEach((button) => {
     document.querySelectorAll(".tab").forEach((t) => (t.hidden = t.id !== button.dataset.tab));
   };
 });
+
+// ردود تجريبية إلى أن يُربط التطبيق بنموذج ذكاء اصطناعي
+function reply(text) {
+  if (text.includes("امتحان")) return "افتح خانة الامتحانات من الشريط السفلي وجرّب الاختبار.";
+  if (text.includes("كتاب") || text.includes("كتب")) return "ستجد الكتب المتاحة في خانة الكتب.";
+  return "هذه نسخة تجريبية، ولا أستطيع الإجابة عن الأسئلة القانونية بعد.";
+}
+function addMessage(text, who) {
+  const message = el("div", text, "msg " + who);
+  $("messages").append(message);
+  message.scrollIntoView({ block: "center" });
+}
+$("ask").onsubmit = (event) => {
+  event.preventDefault();
+  const text = $("question").value.trim();
+  if (!text) return;
+  addMessage(text, "me");
+  $("question").value = "";
+  setTimeout(() => addMessage(reply(text), "bot"), 400);
+};
 
 async function load(file) {
   const response = await fetch(file);

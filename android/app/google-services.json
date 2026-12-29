@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "676345197275",
+    "project_id": "law-52d94",
+    "storage_bucket": "law-52d94.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:676345197275:android:4056e04d8c9be52f8712fe",
+        "android_client_info": {
+          "package_name": "com.nemokun.law"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "676345197275-q9289880u7ig46e5njdv5tpjjov52ur1.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBwH5mJxkeWWeEpP71NOiYvH63kMtR4BYk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "676345197275-q9289880u7ig46e5njdv5tpjjov52ur1.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

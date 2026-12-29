@@ -41,7 +41,14 @@ function reply(text) {
   if (text.includes("كتاب") || text.includes("كتب")) return "ستجد الكتب المتاحة في خانة الكتب.";
   return "هذه نسخة تجريبية، ولا أستطيع الإجابة عن الأسئلة القانونية بعد.";
 }
+document.querySelectorAll(".chips button").forEach((chip) => {
+  chip.onclick = () => {
+    $("question").value = chip.textContent;
+    $("ask").requestSubmit();
+  };
+});
 function addMessage(text, who) {
+  $("welcome").hidden = true;
   const message = el("div", text, "msg " + who);
   $("messages").append(message);
   message.scrollIntoView({ block: "center" });

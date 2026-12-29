@@ -109,3 +109,5 @@ load("exams.json").then((questions) => {
   };
   $("exams").append(form);
 }).catch(() => $("exams").append(el("p", "تعذر تحميل الامتحان.", "card")));
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");

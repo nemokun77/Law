@@ -173,3 +173,57 @@ nav .core.on svg{animation:glow 2.6s ease-in-out infinite}
 nav .core em{transform:translateY(5px)}
 #composer{bottom:calc(114px + var(--bot))}
 .page{padding-bottom:200px}
+
+/* ===== تحسينات عامة ===== */
+html{font-size:clamp(14px,2.4vw + 6px,18px);-webkit-text-size-adjust:100%}
+h1{font-size:clamp(1.8rem,8vw,2.8rem)}
+.orb.big{width:min(200px,52vw,28vh);height:min(200px,52vw,28vh)}
+.books{grid-template-columns:repeat(auto-fill,minmax(min(140px,42vw),1fr))}
+.title{gap:10px;flex-wrap:wrap}
+.title h2:after{content:"";display:block;width:34px;height:4px;border-radius:4px;background:var(--ink);margin-top:4px}
+.page::-webkit-scrollbar,#sheet::-webkit-scrollbar{display:none}
+.card>span:last-child{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;flex:none;background:#0a0a0d;color:#fff}
+.card.dark>span:last-child{background:none}
+.msg{box-shadow:0 4px 0 #0000001f}
+
+/* شاشات صغيرة */
+@media(max-width:350px){
+  nav em{font-size:.55rem}
+  nav .core svg{width:60px;height:60px;padding:15px}
+  .bento{gap:8px}.bento button{padding:12px}
+  .page{padding-inline:12px}
+  .who small{flex-wrap:wrap}
+}
+/* تابلت */
+@media(min-width:700px) and (min-height:600px){
+  html{font-size:19px}
+  #main{max-width:920px}
+  .screen{max-width:600px}
+  header{margin-inline:24px;padding:16px}
+  .page{padding-inline:32px}
+  .page:not([data-page=ai]):not([data-page=books]){display:grid;grid-template-columns:1fr 1fr;gap:0 18px;align-content:start}
+  .page>.title,.page>.chips,.page>.card.dark{grid-column:1/-1}
+  .books{grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}
+  [data-page=ai]>*{max-width:640px;margin-inline:auto}
+  [data-page=ai] .orb{width:190px;height:190px;margin-bottom:24px}
+  .bento button{padding:22px;font-size:.9rem}
+  nav{max-width:640px;margin-inline:auto;height:92px}
+  nav svg{width:28px;height:28px}
+  nav .core svg{width:80px;height:80px;padding:20px}
+  #composer{max-width:640px;margin-inline:auto;bottom:calc(128px + var(--bot))}
+  #sheet{bottom:20px;border-bottom:1px solid var(--ink);border-radius:32px;max-width:540px}
+  #sheet:not(.open){transform:translateY(120%)}
+}
+/* ارتفاع قصير أو وضع عرضي */
+@media(max-height:620px){
+  header{margin-top:calc(6px + var(--top));padding:7px 10px}
+  #avatar{width:38px;height:38px}
+  .who small{display:none}
+  nav{height:62px;bottom:calc(8px + var(--bot))}
+  nav em,nav .core em{display:none}
+  nav .core svg{width:54px;height:54px;padding:13px;margin-top:-22px}
+  #composer{bottom:calc(88px + var(--bot));max-width:640px;margin-inline:auto}
+  .page{padding-bottom:165px}
+  [data-page=ai] .orb,.hero .orb{display:none}
+  .hero .kicker{margin-top:0}
+}

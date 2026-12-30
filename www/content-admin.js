@@ -266,7 +266,7 @@ function openItem(section, level, item) {
         const data = await loadFile(path, item, (p) => { fill.style.width = p + "%"; status.textContent = `جارٍ التنزيل ${p}%`; });
         info();
         // تُحفظ نسخة الهاتف عند أول تحميل، أو عند الضغط على «تنزيل»
-        if (first || always) toast((await exportToPhone(item, data)) ? "حُفظ في التطبيق وفي المستندات/قانوني" : "حُفظ في التطبيق، وتعذر حفظ نسخة في الهاتف");
+        if (native && (first || always)) toast((await exportToPhone(item, data)) ? "حُفظ في التطبيق وفي المستندات/قانوني" : "حُفظ في التطبيق، وتعذر حفظ نسخة في الهاتف");
         await then(data);
       } catch (e) {
         status.textContent = "تعذر التنزيل: " + (e.message || "تأكد من الإنترنت");

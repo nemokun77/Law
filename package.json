@@ -4,6 +4,7 @@
   "private": true,
   "dependencies": {
     "@capacitor-firebase/authentication": "^7.0.0",
+    "@capacitor-firebase/firestore": "^7.0.0",
     "@capacitor/android": "^7.0.0",
     "@capacitor/core": "^7.0.0",
     "@fontsource/alexandria": "^5.0.0",

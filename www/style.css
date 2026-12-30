@@ -230,3 +230,17 @@ h1{font-size:clamp(1.8rem,8vw,2.8rem)}
 
 .empty{grid-column:1/-1;display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;margin-top:18px;padding:38px 20px;border:2px dashed #c6c6cf;border-radius:28px}
 .book .cover h3{margin:0;font-size:1rem;overflow:hidden;overflow-wrap:anywhere}
+
+.devhead{display:flex;justify-content:space-between;align-items:center;gap:10px}
+#dev .chips,#devBody{flex:none}
+.chip{padding:9px 16px;border:1.5px solid var(--ink);border-radius:99px;font-size:.76rem}
+#dev form .input,#devBody>.input{margin-top:12px}
+textarea.input{font:inherit;resize:vertical}
+.question{border:1.5px solid var(--ink);border-radius:24px;padding:4px 14px 14px;margin-top:16px}
+.question p{margin-top:10px}
+.choice{display:flex;align-items:center;gap:10px}
+.choice input[type=radio]{width:24px;height:24px;margin-top:12px;accent-color:#000;flex:none}
+.question .chip{margin-top:12px}
+#dev .wide{margin-top:16px;min-height:54px}
+#dev .wide.ghost,#sheet .wide.ghost{background:#fff;color:#060608}
+.review{display:block}

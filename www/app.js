@@ -36,7 +36,7 @@ function toast(text) {
 const soon = () => toast("سنبرمج هذه الخاصية في المرحلة القادمة");
 
 let user = null, profile = null, tab = 2;
-function show(id) { ["login", "setup", "main"].forEach((s) => ($("#" + s).hidden = s !== id)); }
+function show(id) { ["login", "setup", "main", "dev"].forEach((s) => ($("#" + s).hidden = s !== id)); }
 
 function enter(account) {
   user = account;
@@ -101,6 +101,7 @@ function home() {
   show("main");
   header();
   go(2);
+  startSession();
 }
 
 function go(next) {
@@ -146,7 +147,7 @@ const button = (cls, text, onclick) => Object.assign(el("button", cls, text), { 
 
 $("#settings").onclick = () => {
   const form = el("form");
-  buildProfile(form, profile, "حفظ التغييرات", () => { header(); closeSheet(); toast("تم الحفظ"); });
+  buildProfile(form, profile, "حفظ التغييرات", () => { header(); syncUser(); closeSheet(); toast("تم الحفظ"); });
   const out = button("solid wide ghost", "تسجيل الخروج", async () => {
     if (native) await firebase("signOut").catch(() => {});
     closeSheet();
@@ -154,7 +155,8 @@ $("#settings").onclick = () => {
     $("#note").textContent = "";
   });
   out.style.cssText = "background:#fff;color:#060608";
-  openSheet(el("h2", "", "الإعدادات"), form, out);
+  const extra = isAdmin ? [button("solid wide", "صفحة المطور", () => { closeSheet(); openDev(); })] : [];
+  openSheet(el("h2", "", "الإعدادات"), ...extra, form, out);
 };
 
 // الملفات تظهر حسب فرقة الطالب وترمه فقط
@@ -173,6 +175,7 @@ function render() {
     const box = page(section === "questions" ? "qa" : section);
     const files = (window.CONTENT || []).filter((f) =>
       f.section === section && f.year === profile.year && f.term === profile.term);
+    if (section === "exams") { renderExams(box); continue; }
     const top = el("div", "title");
     top.append(el("h2", "", heading), el("span", "mute", files.length ? files.length + " ملف" : ""));
     box.replaceChildren(top);

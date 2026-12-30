@@ -114,6 +114,7 @@ function go(next) {
   $$("nav button").forEach((b, i) => b.classList.toggle("on", i === next));
   $("#composer").classList.toggle("off", next !== 2);
   tab = next;
+  if (next === 3 && profile && user) renderExams(page("exams"));
   $("nav").style.setProperty("--tab", next);
   $("#pill").classList.toggle("hide", next === 2);
 }

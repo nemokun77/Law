@@ -162,7 +162,7 @@ const levelName = (l) => `الفرقة ${YEARS[l.year]} · الترم ${TERMS[l.
 const LEVELS = YEARS.flatMap((_, year) => TERMS.map((_, term) => ({ year, term })));
 
 function openDev() {
-  devLevel ||= { year: profile.year, term: profile.term };
+  devLevel = { year: profile.year, term: profile.term };
   show("dev");
   drawDev();
 }
@@ -318,7 +318,7 @@ function examForm(exam) {
   devRequest++;
   const body = $("#devBody");
   const level = { ...devLevel };
-  const path = examsPath(level.year, level.term);
+  let path = examsPath(level.year, level.term);
   const draftKey = `draft:${path}:${exam?.id || "new"}`;
   const saved = store.get(draftKey);
   const source = saved && confirm("توجد مسودة محفوظة تلقائياً. استعادتها؟") ? saved : exam;
@@ -439,7 +439,7 @@ function examForm(exam) {
     try {
       await db.set(`${path}/${exam?.id || "e" + Date.now()}`, { ...result, questions: final });
       store.set(draftKey, null);
-      toast(result.published ? "تم النشر" : "تم الحفظ كمسودة");
+      toast(`${result.published ? "نُشر" : "حُفظ كمسودة"} · ${isPast ? "الامتحانات" : "الأسئلة"} · ${levelName(level)}`);
       drawDev();
     } catch (e) {
       save.disabled = false;
@@ -452,6 +452,22 @@ function examForm(exam) {
   [mix, live, kind].forEach((n) => (n.onchange = changed));
   const settings = el("div", "panel");
   settings.append(el("h3", "", (exam ? "تعديل · " : "جديد · ") + (isPast ? "امتحان سابق" : "أسئلة تدريبية")), title, ...(isPast ? [kind, examYear] : []), minutes, mixLine, liveLine);
+  // وجهة النشر ظاهرة وقابلة للتغيير داخل المحرر
+  if (!exam) {
+    const target = el("div");
+    const drawTarget = () => target.replaceChildren(el("p", "mute", "سيظهر لطلاب:"), ...[["year", YEARS, "الفرقة"], ["term", TERMS, "الترم"]].map(([key, names, label]) => {
+      const seg = el("div", "switch");
+      names.forEach((name, i) => seg.append(button(level[key] === i ? "on" : "", `${label} ${name}`, () => {
+        level[key] = devLevel[key] = i;
+        path = examsPath(level.year, level.term);
+        drawTarget();
+        changed();
+      })));
+      return seg;
+    }));
+    drawTarget();
+    settings.append(target);
+  }
   body.replaceChildren(summary, settings, list, add, bulk, bar);
   draw();
   dirty = false;

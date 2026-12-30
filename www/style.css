@@ -244,3 +244,49 @@ textarea.input{font:inherit;resize:vertical}
 #dev .wide{margin-top:16px;min-height:54px}
 #dev .wide.ghost,#sheet .wide.ghost{background:#fff;color:#060608}
 .review{display:block}
+
+/* ===== لوحة المطور ===== */
+#dev.screen{display:block;max-width:920px;padding-inline:16px;padding-bottom:calc(40px + var(--bot))}
+.devhero{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:20px;border-radius:30px;color:#fff;background:linear-gradient(140deg,#3b3b47,#111116 45%,#040406);box-shadow:inset 0 1px 0 #ffffff55,0 7px 0 #000,0 20px 32px #0004}
+.devhero p{font-size:.72rem;color:#aaa}.devhero h1{font-size:1.5rem;text-shadow:none}
+.devhero button{padding:10px 16px;border-radius:99px;background:#fff;color:#08080a;font-size:.75rem;white-space:nowrap}
+#devTabs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-top:20px;padding:5px;border:1.5px solid var(--ink);border-radius:22px;background:#fff;box-shadow:0 5px 0 var(--ink)}
+#devTabs button,.switch button{padding:10px 2px;border-radius:16px;font-size:.72rem;color:var(--mute)}
+#devTabs .on,.switch .on{background:var(--ink);color:#fff}
+#devBody{margin-top:8px}
+.switch{display:flex;gap:4px;margin-top:8px;padding:4px;border-radius:18px;background:#e4e4ea}
+.switch button{flex:1}
+.panel,.xcard,.question{display:block;margin-top:16px;padding:16px;border:1px solid #d6d6de;border-radius:26px;background:linear-gradient(170deg,#fff,#f7f7fa);box-shadow:0 6px 0 #d0d0d8,0 16px 26px #0000001a}
+.panel>.switch:first-child{margin-top:0}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:14px;margin-top:16px}
+.stat{padding:18px;border:1.5px solid var(--ink);border-radius:26px;background:#fff;box-shadow:0 6px 0 var(--ink)}
+.stat strong{display:block;font-size:2.2rem;font-weight:800}.stat span{font-size:.72rem;color:var(--mute)}
+.stat.dark{background:linear-gradient(140deg,#3b3b47,#08080a 60%);color:#fff}.stat.dark span{color:#bbb}
+.barline{display:grid;grid-template-columns:auto 1fr 22px;align-items:center;gap:10px;width:100%;padding:11px 0;font-size:.7rem;text-align:start}
+.track{height:10px;border-radius:9px;background:#e6e6ec;overflow:hidden}.track i,.progress i{display:block;height:100%;border-radius:9px;background:var(--ink);transition:width .5s var(--spring)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(280px,100%),1fr));gap:0 16px;align-items:start}
+.grid>.summary,.grid>.empty{grid-column:1/-1}
+.xcard h3{margin-top:8px}
+.pill{display:inline-block;padding:3px 12px;border:1.5px solid var(--ink);border-radius:99px;font-size:.65rem}
+.pill.live{background:var(--ink);color:#fff}
+.tools{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.tools .chip{padding:7px 12px;font-size:.7rem;background:#fff;font-family:inherit}
+.chip.on{background:var(--ink);color:#fff}
+.person{display:flex;align-items:center;gap:12px}.person .grow{flex:1;min-width:0;overflow-wrap:anywhere}
+#devBody .input,#sheet textarea.input{display:block;width:100%;margin-top:12px}
+#devBody .choice .input{flex:1;min-width:0}
+.summary{margin-top:14px;font-size:.75rem;color:var(--mute)}
+.toggle,.points{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:14px;font-size:.8rem}
+.toggle input{width:26px;height:26px;accent-color:#000}
+#devBody .points .input{width:92px;margin:0;text-align:center}
+.qtop{display:flex;align-items:center;gap:6px}
+.qtop b{width:32px;height:32px;border-radius:12px;display:grid;place-items:center;background:var(--ink);color:#fff}
+.qtop span{flex:1;font-size:.72rem;color:var(--mute)}
+.mini{width:32px;height:32px;border:1px solid #d0d0d8;border-radius:11px;background:#fff}
+.adders{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:18px}
+.adders button{padding:14px 4px;border:2px dashed var(--ink);border-radius:18px;font-size:.7rem}
+details summary{font-weight:700;font-size:.85rem;cursor:pointer}
+.savebar{position:sticky;bottom:calc(8px + var(--bot));display:flex;gap:10px;margin-top:20px}
+.savebar .wide{margin:0!important}.savebar .solid{flex:2}.savebar .ghost{flex:1}
+.progress{height:8px;margin:10px 0;border-radius:9px;background:#e6e6ec;overflow:hidden}
+.timer{display:inline-block;padding:6px 14px;margin-bottom:10px;border-radius:99px;background:var(--ink);color:#fff;font-size:.8rem;font-variant-numeric:tabular-nums}

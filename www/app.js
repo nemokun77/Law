@@ -242,3 +242,23 @@ $("#composer").onsubmit = (e) => {
 };
 
 if (native) firebase("getCurrentUser").then((r) => r.user && enter(r.user)).catch(() => {});
+
+// ميل ثلاثي الأبعاد يتبع الإصبع
+if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  let held = null;
+  const release = () => { held?.classList.remove("tilt"); held = null; };
+  addEventListener("pointerdown", (e) => {
+    held = e.target.closest(".card, .bento button, .hero .orb");
+    move(e);
+  });
+  function move(e) {
+    if (!held) return;
+    const r = held.getBoundingClientRect();
+    held.style.setProperty("--ry", ((e.clientX - r.left) / r.width - 0.5) * 16 + "deg");
+    held.style.setProperty("--rx", (0.5 - (e.clientY - r.top) / r.height) * 16 + "deg");
+    held.classList.add("tilt");
+  }
+  addEventListener("pointermove", move);
+  addEventListener("pointerup", release);
+  addEventListener("pointercancel", release);
+}

@@ -95,6 +95,7 @@ function header() {
   $("#hello").textContent = "أهلاً، " + profile.name;
   $("#level").replaceChildren(el("span", "", "الفرقة " + YEARS[profile.year]), el("span", "", "الترم " + TERMS[profile.term]));
   $("#avatar").textContent = profile.name.trim()[0];
+  render();
 }
 function home() {
   show("main");
@@ -156,75 +157,53 @@ $("#settings").onclick = () => {
   openSheet(el("h2", "", "الإعدادات"), form, out);
 };
 
-// محتوى توضيحي للتصميم فقط
-function title(page, text, note) {
-  const t = el("div", "title");
-  t.append(el("h2", "", text), el("span", "mute", note));
-  page.append(t);
-}
-function card(page, n, badge, head, sub, onclick) {
-  const c = button("card", "", onclick);
-  c.style.setProperty("--n", n);
-  const g = el("div", "grow");
-  g.append(el("h3", "", head), el("p", "mute", sub));
-  c.append(el("div", "badge", badge), g, el("span", "", "‹"));
-  page.append(c);
-}
-function chips(page, items) {
-  const row = el("div", "chips");
-  items.forEach((item, i) => row.append(button(i ? "" : "on", item, (e) => {
-    [...row.children].forEach((c) => c.classList.toggle("on", c === e.currentTarget));
-    buzz();
-  })));
-  page.append(row);
-}
+// الملفات تظهر حسب فرقة الطالب وترمه فقط
 const page = (name) => $(`[data-page=${name}]`);
+const SECTIONS = {
+  books: ["الكتب الدراسية", "كتب"],
+  notes: ["المذكرات", "مذكرات"],
+  exams: ["الامتحانات", "امتحانات"],
+  questions: ["الأسئلة", "أسئلة"],
+};
+const openFile = (item) => openSheet(el("h2", "", item.title), el("p", "mute", "ملف PDF"),
+  button("solid wide", "قراءة", soon), button("solid wide", "تنزيل", soon));
 
-const books = page("books");
-title(books, "الكتب الدراسية", "أمثلة للتصميم");
-chips(books, ["الكل", "تقرأ الآن", "المحفوظة"]);
-const shelf = el("div", "books");
-["المادة الأولى", "المادة الثانية", "المادة الثالثة", "المادة الرابعة"].forEach((name, i) => {
-  const b = button("book", "", () => openSheet(el("h2", "", name), el("p", "mute", "كتاب تجريبي"),
-    button("solid wide", "قراءة", soon), button("wide ghost", "تنزيل", soon)));
-  b.style.setProperty("--n", i);
-  const cover = el("div", "cover");
-  cover.append(el("span", "small", "قانوني"), el("h2", "", "كتاب " + (i + 1)), el("span", "small", "PDF"));
-  b.append(cover, el("h3", "", name));
-  shelf.append(b);
-});
-books.append(shelf);
-
-const notes = page("notes");
-title(notes, "المذكرات", "أمثلة للتصميم");
-chips(notes, ["الكل", "ملخصات", "مراجعات نهائية"]);
-["ملخص الفصل الأول", "مراجعة منتصف الترم", "خرائط ذهنية"].forEach((n, i) =>
-  card(notes, i, "0" + (i + 1), n, "مذكرة تجريبية · PDF", soon));
-
-const exams = page("exams");
-title(exams, "الامتحانات", "أمثلة للتصميم");
-const stat = el("div", "card dark");
-const ring = el("div", "ring");
-ring.append(el("span", "", "0%"));
-const sg = el("div", "grow");
-sg.append(el("h3", "", "مستوى تقدمك"), el("p", "mute", "ابدأ أول امتحان ليظهر تقدمك"));
-stat.append(ring, sg);
-exams.append(stat);
-function question() {
-  const options = ["الاختيار الأول", "الاختيار الثاني", "الاختيار الثالث"].map((o) =>
-    button("option", o, (e) => { options.forEach((x) => x.classList.toggle("on", x === e.currentTarget)); buzz(); }));
-  openSheet(el("p", "kicker", "سؤال 1 من 1"), el("h2", "", "نص السؤال يظهر هنا"), ...options,
-    button("solid wide", "تأكيد الإجابة", () => { closeSheet(); soon(); }));
+function render() {
+  for (const [section, [heading, word]] of Object.entries(SECTIONS)) {
+    const box = page(section === "questions" ? "qa" : section);
+    const files = (window.CONTENT || []).filter((f) =>
+      f.section === section && f.year === profile.year && f.term === profile.term);
+    const top = el("div", "title");
+    top.append(el("h2", "", heading), el("span", "mute", files.length ? files.length + " ملف" : ""));
+    box.replaceChildren(top);
+    if (!files.length) {
+      const empty = el("div", "empty");
+      empty.append(el("div", "badge", "∅"), el("h3", "", "لا توجد " + word + " بعد"),
+        el("p", "mute", `لم تُضف ملفات للفرقة ${YEARS[profile.year]} · الترم ${TERMS[profile.term]}`));
+      box.append(empty);
+    } else if (section === "books") {
+      const shelf = el("div", "books");
+      files.forEach((item, i) => {
+        const b = button("book", "", () => openFile(item));
+        b.style.setProperty("--n", i);
+        const cover = el("div", "cover");
+        cover.append(el("span", "small", "قانوني"), el("h3", "", item.title), el("span", "small", "PDF"));
+        b.append(cover);
+        shelf.append(b);
+      });
+      box.append(shelf);
+    } else {
+      files.forEach((item, i) => {
+        const c = button("card", "", () => openFile(item));
+        c.style.setProperty("--n", i);
+        const g = el("div", "grow");
+        g.append(el("h3", "", item.title), el("p", "mute", "PDF"));
+        c.append(el("div", "badge", String(i + 1)), g, el("span", "", "‹"));
+        box.append(c);
+      });
+    }
+  }
 }
-["امتحان تجريبي 1", "امتحان تجريبي 2", "امتحان شامل"].forEach((n, i) =>
-  card(exams, i + 1, "✓", n, "اضغط لمعاينة شكل السؤال", question));
-
-const qa = page("qa");
-title(qa, "الأسئلة", "أمثلة للتصميم");
-chips(qa, ["الأكثر تكراراً", "امتحانات سابقة", "المحفوظة"]);
-["سؤال مقالي", "سؤال قارن بين", "سؤال علّل"].forEach((n, i) =>
-  card(qa, i, "؟", n, "اضغط لعرض نموذج الإجابة", () =>
-    openSheet(el("h2", "", n), el("p", "mute", "هنا تظهر الإجابة النموذجية من كتب التطبيق."))));
 
 function message(text, who) {
   const m = el("div", "msg " + who, text);

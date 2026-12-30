@@ -17,6 +17,7 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
       - run: npm install
+      - run: python3 tools/content.py
       - name: Fonts
         run: |
           mkdir -p www/fonts

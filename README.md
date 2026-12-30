@@ -1,7 +1,5 @@
-# Law
+# قانوني
 
-تطبيق دراسي للقانون: كتب وامتحانات مع دخول Google.
+تطبيق Capacitor. واجهة التطبيق في `www/`.
 
-لإضافة كتاب: ارفع ملف PDF إلى books/ وأضف سطرًا في books.json:
-
-`[{"title":"اسم الكتاب","file":"books/name.pdf"}]`
+بناء APK: تعديل `.apk-request` أو تشغيل Build APK يدوياً، ثم التوقيع خارج GitHub.

@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<title>قانوني</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<section id="login" class="screen">
+  <div class="hero">
+    <div class="orb big"><i></i><i></i><b></b></div>
+    <p class="kicker">مرحباً بك في</p>
+    <h1>تطبيق قانوني</h1>
+    <p class="mute">مساعدك الشخصي في كلية الحقوق</p>
+  </div>
+  <button id="google" class="solid wide"><span class="g">G</span>المتابعة بحساب Google</button>
+  <p id="note" class="mute center small" role="status"></p>
+</section>
+
+<section id="setup" class="screen" hidden>
+  <p class="kicker">خطوة واحدة فقط</p>
+  <h1>جهّز ملفك</h1>
+  <form id="profile"></form>
+</section>
+
+<section id="main" hidden>
+  <header>
+    <div id="avatar"></div>
+    <div class="who"><strong id="hello"></strong><small id="level"></small></div>
+    <button id="settings" class="icon" aria-label="الإعدادات" data-i="sliders"></button>
+  </header>
+  <div id="pager">
+    <div class="page" data-page="books"></div>
+    <div class="page" data-page="notes"></div>
+    <div class="page" data-page="ai">
+      <div class="orb"><i></i><i></i><b></b></div>
+      <h2>كيف أساعدك؟</h2>
+      <p class="mute">سأعتمد على كتب التطبيق · تجريبي الآن</p>
+      <div class="bento">
+        <button data-ask="لخّص لي فصلاً من كتاب"><span data-i="book"></span>لخّص لي فصلاً</button>
+        <button data-ask="اشرح لي مصطلحاً قانونياً"><span data-i="spark"></span>اشرح مصطلحاً</button>
+        <button data-ask="اختبرني في المادة"><span data-i="exam"></span>اختبرني</button>
+        <button data-ask="راجع معي قبل الامتحان"><span data-i="note"></span>مراجعة سريعة</button>
+      </div>
+      <div id="chat" aria-live="polite"></div>
+    </div>
+    <div class="page" data-page="exams"></div>
+    <div class="page" data-page="qa"></div>
+  </div>
+  <form id="composer">
+    <input id="ask" placeholder="اسأل مساعدك القانوني..." autocomplete="off">
+    <button class="solid icon" aria-label="إرسال" data-i="up"></button>
+  </form>
+  <nav>
+    <button data-tab="0" data-i="book"><em>الكتب</em></button>
+    <button data-tab="1" data-i="note"><em>المذكرات</em></button>
+    <button data-tab="2" class="core" aria-label="المساعد الشخصي" data-i="ai"><em>المساعد</em></button>
+    <button data-tab="3" data-i="exam"><em>الامتحانات</em></button>
+    <button data-tab="4" data-i="ask"><em>الأسئلة</em></button>
+  </nav>
+</section>
+
+<div id="shade" hidden></div>
+<div id="sheet" role="dialog" aria-modal="true"><div class="grab"></div><div id="sheetBody"></div></div>
+<div id="toast" role="status"></div>
+<script src="app.js"></script>
+</body>
+</html>

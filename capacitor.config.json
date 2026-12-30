@@ -1,0 +1,8 @@
+{
+  "appId": "com.nemokun.law",
+  "appName": "قانوني",
+  "webDir": "www",
+  "plugins": {
+    "FirebaseAuthentication": { "skipNativeAuth": false, "providers": ["google.com"] }
+  }
+}

@@ -37,7 +37,7 @@ jobs:
           npx cap add android
           cp app-assets/google-services.json android/app/
           sed -i 's/^ext {/ext {\n    rgcfaIncludeGoogle = true/' android/variables.gradle
-          sed -i 's/versionCode 1$/versionCode 4/; s/versionName "1.0"/versionName "4.0"/' android/app/build.gradle
+          sed -i 's/versionCode 1$/versionCode 5/; s/versionName "1.0"/versionName "5.0"/' android/app/build.gradle
           sed -i 's|<uses-permission android:name="android.permission.INTERNET" />|&\n    <uses-permission android:name="android.permission.VIBRATE" />|' android/app/src/main/AndroidManifest.xml
           rm -rf android/app/src/main/res/mipmap-anydpi-v26
           for d in android/app/src/main/res/mipmap-*; do

@@ -351,3 +351,21 @@ header{flex:none;z-index:4;margin-bottom:14px}
 #viewer .vbar .chip{min-width:40px;padding:8px 10px}
 .vbar input[type=range]{flex:1;accent-color:#fff}
 .count{font-size:.75rem;min-width:64px;text-align:center;direction:ltr}
+
+#editor.screen{display:block;max-width:920px;padding-inline:16px;padding-bottom:calc(40px + var(--bot))}
+#editorBody .input,#sheet select.input{display:block;width:100%;margin-top:12px}
+#editorBody .choice .input{flex:1;min-width:0}
+#editorBody .points .input{width:92px;margin:0;text-align:center}
+#devTabs{grid-template-columns:repeat(5,1fr)}
+#devTabs button{font-size:.62rem}
+#devBody .barline{cursor:default}
+button.xcard{width:100%;text-align:start}
+.profile-head{text-align:center}.profile-head .badge{width:84px;height:84px;margin:0 auto 10px;border-radius:50%;font-size:2rem}
+.profile-head .mute{overflow-wrap:anywhere}
+.tag{display:inline-block;margin-inline-end:8px;padding:1px 10px;border-radius:99px;border:1.5px solid var(--ink);font-size:.62rem;vertical-align:middle}
+.tag.final{background:var(--ink);color:#fff}
+.news{display:flex;gap:10px;align-items:flex-start;text-align:start;margin-bottom:10px;padding:13px 16px;border-radius:20px;background:#0d0d11;color:#fff;font-size:.82rem;line-height:1.8}
+.news p{white-space:pre-wrap;overflow-wrap:anywhere}
+#sheet .wide{margin-top:14px;flex:none}
+#sheet .stats .stat strong{font-size:1.1rem}
+#sheet .stats+.mute{margin-top:16px}

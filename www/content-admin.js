@@ -62,7 +62,7 @@ function openDrawer() {
   $("#drawer").replaceChildren(head,
     item("🏆", "النتائج", openResults),
     item("👤", "الملف الشخصي", openProfile),
-    ...(isAdmin ? [item("⚙️", "لوحة المشرف", () => { closeSheet(); showChoose(); })] : []),
+    ...(isAdmin ? [item("⚙️", "صفحة المطور", () => { closeSheet(); openDev(); })] : []),
     item("⎋", "تسجيل الخروج", logout));
   $("#shade").hidden = false;
   $("#drawer").classList.add("open");
@@ -75,6 +75,8 @@ async function logout() {
   if (native) await firebase("signOut").catch(() => {});
   user = profile = null;
   sessionUid = null;
+  account = null;
+  $("#news").replaceChildren();
   isAdmin = false;
   listCache.clear();
   $("#chat").replaceChildren();
@@ -109,18 +111,6 @@ async function openResults() {
   } catch {}
 }
 
-/* ===== شاشة المشرف ===== */
-function showChoose() {
-  const card = (cls, icon, head, sub, run) => {
-    const c = button("choice-card " + cls, "", run);
-    c.append(el("span", "big-icon", icon), el("h2", "", head), el("p", "", sub));
-    return c;
-  };
-  $("#choose").replaceChildren(el("p", "kicker", "أهلاً " + profile.name), el("h1", "", "ماذا ستفعل؟"),
-    card("dark", "⚙︎", "المطور", "الحسابات، الحظر والحذف، النتائج والإحصائيات", openDev),
-    card("", "＋", "إضافة المحتوى", "كتب ومذكرات وامتحانات وأسئلة من داخل الخانات", () => { show("main"); render(); go(0); }));
-  show("choose");
-}
 function updateFab() { $("#fab").hidden = !isAdmin || !SECTION_OF[tab]; }
 
 /* ===== الخانات ===== */
@@ -147,15 +137,15 @@ async function renderSection(section, force = false) {
 
 function drawSection(box, section, level, all, force) {
   const [head, word, note] = SECTIONS[section];
-  const items = all.filter((i) => i.published !== false && (i.questions || i.chunks || i.answer));
-  const sign = JSON.stringify([section, level, isAdmin, items.map((i) => [i.id, i.title, i.questions?.length, i.kind, i.examYear])]);
+  const items = all.filter((i) => (isAdmin || i.published !== false) && (i.questions || i.chunks || i.answer));
+  const sign = JSON.stringify([section, level, isAdmin, items.map((i) => [i.id, i.title, i.questions?.length, i.kind, i.examYear, i.published])]);
   if (!force && box.dataset.sign === sign) return;
   box.dataset.sign = sign;
   box.replaceChildren(heading(head, items.length ? items.length + " عنصر" : ""), el("p", "mute", note));
   if (!items.length) return box.append(emptyBox(`لا توجد ${word} بعد`, `الفرقة ${YEARS[level.year]} · الترم ${TERMS[level.term]}`));
   const list = el("div", section === "books" ? "books" : "grid");
   const add = (shown) => list.replaceChildren(...shown.map((item, i) => {
-    const open = () => (item.questions ? takeExam(item, section) : openItem(section, level, item));
+    const open = () => (!item.questions ? openItem(section, level, item) : isAdmin ? manageQuiz(section, level, item) : takeExam(item, section));
     if (section === "books") {
       const b = button("book", "", open), cover = el("div", "cover");
       cover.append(el("span", "small", "وزارة"), el("h3", "", item.title), el("span", "small", store.get("saved:" + item.id) ? "✓ محفوظ" : "PDF"));
@@ -165,9 +155,11 @@ function drawSection(box, section, level, all, force) {
     let sub = store.get("saved:" + item.id) ? "PDF · ✓ محفوظ" : item.answer ? "سؤال وإجابة" : "PDF";
     if (item.questions) {
       const best = store.get(`score:${user.uid}:${item.id}`);
-      sub = [KINDS[item.kind], item.examYear, `${item.questions.length} سؤال`, item.minutes && `${item.minutes} دقيقة`, best !== null && `أفضل ${best}%`].filter(Boolean).join(" · ");
+      sub = [item.published === false && "○ مسودة", item.examYear, `${item.questions.length} سؤال`, item.minutes && `${item.minutes} دقيقة`, best !== null && `أفضل ${best}%`].filter(Boolean).join(" · ");
     }
-    return row(i, item.title, sub, open);
+    const card = row(i, item.title, sub, open);
+    if (KINDS[item.kind]) card.querySelector("h3").prepend(el("span", "tag " + item.kind, KINDS[item.kind]));
+    return card;
   }));
   if (section === "exams") {
     const filter = el("div", "switch");
@@ -220,7 +212,32 @@ async function removeItem(path, item) {
   await deleteSaved(item);
 }
 
+function manageQuiz(section, level, item) {
+  const path = `${levelPath(section, level)}/${item.id}`;
+  const { id, ...data } = item;
+  const live = item.published !== false;
+  const act = (run) => async () => { try { await run(); } catch { toast("تعذر تنفيذ العملية"); } };
+  const done = (text) => { closeSheet(); toast(text); renderSection(section, true); };
+  const target = el("select", "input");
+  target.append(new Option("📑 نسخ إلى فرقة أخرى...", ""), ...LEVELS.map((l, i) => new Option(levelName(l), i)));
+  target.onchange = act(async () => {
+    await db.set(`${levelPath(section, LEVELS[target.value])}/e${Date.now()}`, { ...data, created: Date.now(), published: false });
+    done("تم النسخ كمسودة");
+  });
+  openSheet(el("h2", "", item.title), el("p", "mute", `${item.questions.length} سؤال · ${live ? "منشور" : "مسودة"}`),
+    button("solid wide", "▶ حل / تجربة", () => takeExam(item, null, true)),
+    button("wide ghost", "✎ تعديل", () => openEditor(section, item)),
+    button("wide ghost", live ? "إخفاء عن الطلاب" : "نشر للطلاب", act(async () => { await db.set(path, { ...data, published: !live }); done(live ? "أُخفي" : "نُشر"); })),
+    target,
+    button("wide ghost", "🗑 حذف", act(async () => {
+      if (!confirm(`حذف "${item.title}" نهائياً؟`)) return;
+      await db.del(path);
+      done("تم الحذف");
+    })));
+}
+
 function openItem(section, level, item) {
+  track(`فتح "${item.title}"`);
   const path = `${levelPath(section, level)}/${item.id}`;
   const nodes = [el("h2", "", item.title)];
   if (item.answer) nodes.push(el("p", "answer", item.answer));
@@ -376,11 +393,9 @@ const readBase64 = (file) => new Promise((resolve, reject) => {
 function addForm(section) {
   const level = { year: profile.year, term: profile.term };
   const form = el("form");
-  const title = el("input", "input"), file = el("input", "input"), kind = el("select", "input"), examYear = el("input", "input");
+  const title = el("input", "input"), file = el("input", "input"), kind = kindPicker(), examYear = el("input", "input");
   Object.assign(title, { placeholder: "العنوان", maxLength: 150 });
   Object.assign(file, { type: "file", accept: "application/pdf" });
-  kind.append(new Option("امتحان ميد تيرم", "mid"), new Option("امتحان فاينل", "final"));
-  kind.value = "final";
   Object.assign(examYear, { placeholder: "سنة الامتحان (اختياري)", maxLength: 20 });
   file.onchange = () => { if (!title.value && file.files[0]) title.value = file.files[0].name.replace(/\.pdf$/i, ""); };
   const pickers = el("div");
@@ -391,7 +406,7 @@ function addForm(section) {
   }));
   drawPickers();
   const save = el("button", "solid wide", "رفع ونشر");
-  form.append(pickers, file, title, ...(section === "exams" ? [kind, examYear] : []), save);
+  form.append(pickers, file, title, ...(section === "exams" ? [el("p", "mute", "نوع الامتحان"), kind, examYear] : []), save);
   form.onsubmit = async (event) => {
     event.preventDefault();
     const picked = file.files[0], name = title.value.trim();
@@ -404,7 +419,7 @@ function addForm(section) {
     try {
       const data = await readBase64(picked);
       const item = { title: name, created: Date.now(), size: picked.size, chunks: Math.ceil(data.length / CHUNK),
-        ...(section === "exams" ? { kind: kind.value, examYear: examYear.value.trim() } : {}) };
+        ...(section === "exams" ? { kind: kind.dataset.value, examYear: examYear.value.trim() } : {}) };
       for (let i = 0; i < item.chunks; i++) {
         save.textContent = `جارٍ الرفع ${Math.round((i / item.chunks) * 100)}%`;
         await db.set(`${path}/chunks/${i}`, { data: data.slice(i * CHUNK, (i + 1) * CHUNK) });
@@ -427,13 +442,6 @@ function addForm(section) {
 $("#fab").onclick = () => {
   const section = SECTION_OF[tab];
   if (!isQuiz(section)) return addForm(section);
-  const quiz = () => {
-    closeSheet();
-    devSection = section;
-    devLevel = { year: profile.year, term: profile.term };
-    devTab = 3;
-    openDev();
-    examForm();
-  };
+  const quiz = () => openEditor(section);
   openSheet(el("h2", "", "ماذا تضيف؟"), button("solid wide", "✎ اختبار تفاعلي", quiz), button("wide ghost", "📄 ملف PDF", () => addForm(section)));
 };

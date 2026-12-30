@@ -18,9 +18,17 @@ let devSection = "exams";
 const examsPath = (year, term, section = devSection) => `levels/y${year + 1}-t${term + 1}/${section}`;
 const emailKey = () => (user.email || "").toLowerCase();
 
+// سجل الدخول وآخر النشاط يظهر في صفحة المطور
+let account = null;
 function syncUser() {
-  db.set("users/" + user.uid, { name: profile.name, email: emailKey(), year: profile.year, term: profile.term, photo: profile.photo || "" })
-    .catch(() => {});
+  if (!account) return;
+  Object.assign(account, { name: profile.name, email: emailKey(), year: profile.year, term: profile.term, photo: profile.photo || "", lastSeen: Date.now() });
+  db.set("users/" + user.uid, account).catch(() => {});
+}
+function track(text) {
+  if (!account) return;
+  account.recent = [{ text, at: Date.now() }, ...(account.recent || [])].slice(0, 15);
+  syncUser();
 }
 
 async function startSession() {
@@ -29,19 +37,23 @@ async function startSession() {
   isAdmin = false;
   if (!native) { user.email = "preview@example.com"; }
   try {
-    if (await db.get("blocked/" + emailKey())) {
+    const ban = await db.get("blocked/" + emailKey());
+    if (ban) {
       if (native) await firebase("signOut").catch(() => {});
       sessionUid = null;
       show("login");
-      $("#note").textContent = "تم حظر هذا الحساب. تواصل مع مسؤول التطبيق.";
+      $("#note").textContent = "تم حظر هذا الحساب." + (ban.reason ? " السبب: " + ban.reason : " تواصل مع مسؤول التطبيق.");
       return;
     }
   } catch {}
-  syncUser();
+  const old = (await db.get("users/" + user.uid).catch(() => null)) || {};
+  account = { firstSeen: Date.now(), ...old, visits: (old.visits || 0) + 1 };
+  track("دخل التطبيق");
   // لا يقرأ هذا المستند إلا حساب المشرف حسب قواعد Firestore
   isAdmin = !native || (await db.get("admin/check").then(() => true, () => false));
   updateFab();
-  if (isAdmin) showChoose();
+  if (isAdmin) render();
+  loadNews();
 }
 
 function emptyBox(head, note) {
@@ -133,6 +145,7 @@ function takeExam(exam, section, preview = false) {
       return card;
     });
     const percent = total ? Math.round((got / total) * 100) : null;
+    if (!preview) track(`حل "${exam.title}"${percent === null ? "" : ` بنتيجة ${percent}%`}`);
     if (!preview && percent !== null) {
       const key = `score:${user.uid}:${exam.id}`;
       const best = Math.max(percent, store.get(key) || 0);
@@ -155,150 +168,29 @@ function takeExam(exam, section, preview = false) {
   if (end) { clock = setInterval(tick, 500); tick(); }
 }
 
-/* ===== لوحة المطور ===== */
-let devTab = 0, devLevel = null, devRequest = 0, dirty = false;
-const DEV_TABS = ["نظرة عامة", "الحسابات", "النتائج", "الاختبارات"];
-const levelName = (l) => `الفرقة ${YEARS[l.year]} · الترم ${TERMS[l.term]}`;
-const LEVELS = YEARS.flatMap((_, year) => TERMS.map((_, term) => ({ year, term })));
-
-function openDev() {
-  devLevel = { year: profile.year, term: profile.term };
-  show("dev");
-  drawDev();
-}
-const leaveEditor = () => !dirty || confirm("هناك تعديلات لم تُنشر. تجاهلها؟");
-$("#devBack").onclick = () => { if (!leaveEditor()) return; dirty = false; showChoose(); };
-
-function drawDev() {
-  devRequest++;
-  dirty = false;
-  $("#devTabs").replaceChildren(...DEV_TABS.map((name, i) => button(i === devTab ? "on" : "", name, () => {
-    if (!leaveEditor()) return;
-    devTab = i;
-    drawDev();
+/* ===== محرر الاختبارات (للمشرف من زر الإضافة) ===== */
+let devLevel = null, devRequest = 0, dirty = false;
+function kindPicker(value, onchange) {
+  const box = el("div", "switch");
+  box.dataset.value = value || "final";
+  [["mid", "ميد تيرم"], ["final", "فاينل"]].forEach(([key, name]) => box.append(button(box.dataset.value === key ? "on" : "", name, (e) => {
+    box.dataset.value = key;
+    [...box.children].forEach((c) => c.classList.toggle("on", c === e.currentTarget));
+    onchange?.();
   })));
-  const body = $("#devBody");
-  body.replaceChildren();
-  [devHome, devUsers, devResults, devExams][devTab](body);
-  $("#dev").scrollTop = 0;
-}
-
-function stat(value, label, dark) {
-  const box = el("div", "stat" + (dark ? " dark" : ""));
-  box.append(el("strong", "", String(value)), el("span", "", label));
   return box;
 }
-
-async function devHome(body) {
-  const request = devRequest;
-  body.append(el("p", "mute center", "جارٍ جمع الإحصائيات..."));
-  try {
-    const [users, blocked, results, ...perLevel] = await Promise.all([db.list("users"), db.list("blocked"), db.list("results"),
-      ...LEVELS.map((l) => db.list(examsPath(l.year, l.term, "exams")))]);
-    if (request !== devRequest) return;
-    perLevel.forEach((list, i) => (perLevel[i] = list.filter((e) => e.questions)));
-    const exams = perLevel.flat();
-    const grid = el("div", "stats");
-    grid.append(stat(users.length, "طالب مسجل", true), stat(exams.length, "امتحان"),
-      stat(results.length, "نتيجة"), stat(results.length ? Math.round(results.reduce((n, r) => n + r.best, 0) / results.length) + "%" : "—", "متوسط النتائج"),
-      stat(blocked.length, "حساب محظور"));
-    const bars = el("div", "panel");
-    bars.append(el("h3", "", "الامتحانات حسب الفرقة · اضغط للإدارة"));
-    const max = Math.max(1, ...perLevel.map((e) => e.length));
-    LEVELS.forEach((l, i) => {
-      const line = button("barline", "", () => { devLevel = { ...l }; devTab = 3; drawDev(); });
-      const track = el("span", "track"), fill = el("i");
-      fill.style.width = (perLevel[i].length / max) * 100 + "%";
-      track.append(fill);
-      line.onclick = () => { devLevel = { ...l }; devSection = "exams"; devTab = 3; drawDev(); };
-      line.append(el("span", "", levelName(l)), track, el("b", "", String(perLevel[i].length)));
-      bars.append(line);
-    });
-    body.replaceChildren(grid, button("solid wide", "＋ امتحان جديد", () => { devTab = 3; drawDev(); examForm(); }), bars);
-  } catch (e) {
-    if (request === devRequest) body.replaceChildren(emptyBox("تعذر التحميل", e.message || "تأكد من الإنترنت وقواعد Firestore"));
-  }
+function openEditor(section, exam) {
+  devSection = section;
+  devLevel = { year: profile.year, term: profile.term };
+  closeSheet();
+  examForm(exam);
 }
-
-function levelPicker(onchange) {
-  const wrap = el("div", "panel");
-  for (const [key, names, label] of [["year", YEARS, "الفرقة"], ["term", TERMS, "الترم"]]) {
-    const seg = el("div", "switch");
-    names.forEach((name, i) => seg.append(button(devLevel[key] === i ? "on" : "", `${label} ${name}`, () => {
-      devLevel[key] = i;
-      onchange();
-    })));
-    wrap.append(seg);
-  }
-  return wrap;
+function closeEditor() {
+  dirty = false;
+  show("main");
+  renderSection(devSection, true);
 }
-
-const clean = ({ id, ...data }) => data;
-
-async function devExams(body) {
-  const request = devRequest;
-  const path = examsPath(devLevel.year, devLevel.term);
-  const search = el("input", "input");
-  search.placeholder = "🔍 ابحث في الامتحانات";
-  const list = el("div", "grid");
-  const kinds = el("div", "switch");
-  [["exams", "الامتحانات السابقة"], ["questions", "الأسئلة التدريبية"]].forEach(([key, name]) =>
-    kinds.append(button(devSection === key ? "on" : "", name, () => { devSection = key; drawDev(); })));
-  body.append(kinds, levelPicker(drawDev), button("solid wide", "＋ اختبار جديد", () => examForm()), search, list);
-  let exams;
-  try {
-    exams = (await db.list(path)).filter((e) => e.questions).sort((a, b) => b.created - a.created);
-  } catch (e) {
-    return list.append(emptyBox("تعذر التحميل", e.message || "تأكد من إعداد Firestore"));
-  }
-  if (request !== devRequest) return;
-  const action = (label, run) => button("chip", label, async () => {
-    try { await run(); } catch (e) { toast("تعذر تنفيذ العملية"); }
-  });
-  const draw = () => {
-    const shown = exams.filter((e) => e.title.includes(search.value.trim()));
-    list.replaceChildren(...shown.map((exam) => {
-      const card = el("div", "xcard");
-      const live = exam.published !== false;
-      const counts = Object.entries(TYPES).map(([type, name]) => {
-        const n = exam.questions.filter((q) => typeOf(q) === type).length;
-        return n ? `${n} ${name}` : "";
-      }).filter(Boolean).join(" · ");
-      const target = el("select", "chip");
-      target.append(new Option("نسخ إلى...", ""), ...LEVELS.map((l, i) => new Option(levelName(l), i)));
-      target.onchange = async () => {
-        const l = LEVELS[target.value];
-        try {
-          await db.set(`${examsPath(l.year, l.term)}/e${Date.now()}`, { ...clean(exam), created: Date.now(), published: false });
-          toast("تم النسخ كمسودة");
-          drawDev();
-        } catch { toast("تعذر النسخ"); }
-      };
-      const tools = el("div", "tools");
-      tools.append(
-        action("✎ تعديل", () => examForm(exam)),
-        action("▶ تجربة", () => takeExam(exam, null, true)),
-        action(live ? "إخفاء" : "نشر", async () => {
-          await db.set(`${path}/${exam.id}`, { ...clean(exam), published: !live });
-          drawDev();
-        }),
-        target,
-        action("🗑 حذف", async () => {
-          if (!confirm(`حذف "${exam.title}" نهائياً؟`)) return;
-          await db.del(`${path}/${exam.id}`);
-          toast("تم الحذف");
-          drawDev();
-        }));
-      card.append(el("span", "pill" + (live ? " live" : ""), live ? "● منشور" : "○ مسودة"), el("h3", "", exam.title),
-        el("p", "mute", counts + (exam.minutes ? ` · ${exam.minutes} دقيقة` : "")), tools);
-      return card;
-    }));
-    if (!shown.length) list.append(emptyBox("لا توجد امتحانات", levelName(devLevel)));
-  };
-  search.oninput = draw;
-  draw();
-}
-
 /* يحوّل نصاً ملصوقاً إلى أسئلة */
 function parseQuestions(text) {
   return text.split(/\n\s*\n/).map((block) => {
@@ -315,8 +207,8 @@ function parseQuestions(text) {
 }
 
 function examForm(exam) {
-  devRequest++;
-  const body = $("#devBody");
+  show("editor");
+  const body = $("#editorBody");
   const level = { ...devLevel };
   let path = examsPath(level.year, level.term);
   const draftKey = `draft:${path}:${exam?.id || "new"}`;
@@ -339,15 +231,13 @@ function examForm(exam) {
   const [liveLine, live] = toggle("ظاهر للطلاب", source ? source.published !== false : true);
   const summary = el("p", "summary");
   const isPast = devSection === "exams";
-  const kind = el("select", "input");
-  kind.append(new Option("امتحان ميد تيرم", "mid"), new Option("امتحان فاينل", "final"));
-  kind.value = source?.kind || "final";
+  const kind = kindPicker(source?.kind, () => changed());
   const examYear = field("input", { placeholder: "سنة الامتحان مثل 2025 (اختياري)", value: source?.examYear || "", maxLength: 20 });
   const list = el("div");
 
   const data = () => ({ title: title.value.trim(), minutes: Math.max(0, Math.round(+minutes.value || 0)), shuffle: mix.checked,
     published: live.checked, questions, created: exam?.created || Date.now(),
-    ...(isPast ? { kind: kind.value, examYear: examYear.value.trim() } : {}) });
+    ...(isPast ? { kind: kind.dataset.value, examYear: examYear.value.trim() } : {}) });
   const changed = () => {
     dirty = true;
     store.set(draftKey, data());
@@ -440,18 +330,18 @@ function examForm(exam) {
       await db.set(`${path}/${exam?.id || "e" + Date.now()}`, { ...result, questions: final });
       store.set(draftKey, null);
       toast(`${result.published ? "نُشر" : "حُفظ كمسودة"} · ${isPast ? "الامتحانات" : "الأسئلة"} · ${levelName(level)}`);
-      drawDev();
+      closeEditor();
     } catch (e) {
       save.disabled = false;
       toast("تعذر الحفظ: " + (e.message || ""));
     }
   });
   const bar = el("div", "savebar");
-  bar.append(save, button("wide ghost", "إلغاء", () => { if (leaveEditor()) { store.set(draftKey, null); drawDev(); } }));
+  bar.append(save, button("wide ghost", "إلغاء", () => { if (leaveEditor()) { store.set(draftKey, null); closeEditor(); } }));
   [title, minutes, examYear].forEach((n) => (n.oninput = changed));
-  [mix, live, kind].forEach((n) => (n.onchange = changed));
+  [mix, live].forEach((n) => (n.onchange = changed));
   const settings = el("div", "panel");
-  settings.append(el("h3", "", (exam ? "تعديل · " : "جديد · ") + (isPast ? "امتحان سابق" : "أسئلة تدريبية")), title, ...(isPast ? [kind, examYear] : []), minutes, mixLine, liveLine);
+  settings.append(el("h3", "", (exam ? "تعديل · " : "جديد · ") + (isPast ? "امتحان سابق" : "أسئلة تدريبية")), title, ...(isPast ? [el("p", "mute", "نوع الامتحان"), kind, examYear] : []), minutes, mixLine, liveLine);
   // وجهة النشر ظاهرة وقابلة للتغيير داخل المحرر
   if (!exam) {
     const target = el("div");
@@ -471,103 +361,283 @@ function examForm(exam) {
   body.replaceChildren(summary, settings, list, add, bulk, bar);
   draw();
   dirty = false;
-  $("#dev").scrollTop = 0;
+  $("#editor").scrollTop = 0;
 }
 
-async function devUsers(body) {
-  const request = devRequest;
+
+/* ===== صفحة المطور: الحسابات والنشاط فقط ===== */
+let devTab = 0;
+const DEV_TABS = ["نظرة عامة", "الطلاب", "النشاط", "النتائج", "الإعلانات"];
+const DAY = 86400000;
+const levelName = (l) => `الفرقة ${YEARS[l.year] || "—"} · الترم ${TERMS[l.term] || "—"}`;
+const LEVELS = YEARS.flatMap((_, year) => TERMS.map((_, term) => ({ year, term })));
+const average = (list) => (list.length ? Math.round(list.reduce((n, r) => n + r.best, 0) / list.length) + "%" : "—");
+function ago(time) {
+  if (!time) return "لم يُسجّل";
+  const minutes = Math.floor((Date.now() - time) / 60000);
+  if (minutes < 2) return "الآن";
+  if (minutes < 60) return `منذ ${minutes} دقيقة`;
+  if (minutes < 1440) return `منذ ${Math.floor(minutes / 60)} ساعة`;
+  return `منذ ${Math.floor(minutes / 1440)} يوم`;
+}
+function stat(value, label, dark) {
+  const box = el("div", "stat" + (dark ? " dark" : ""));
+  box.append(el("strong", "", String(value)), el("span", "", label));
+  return box;
+}
+function face(person) {
+  const node = el("div", "badge", (person.name || "؟").trim()[0]);
+  if (person.photo?.startsWith("data:image/")) {
+    node.textContent = "";
+    node.style.background = `center/cover url("${person.photo}")`;
+  }
+  return node;
+}
+
+function openDev() {
+  if (!isAdmin) return;
+  show("dev");
+  drawDev();
+}
+const leaveEditor = () => !dirty || confirm("هناك تعديلات لم تُنشر. تجاهلها؟");
+const leaveDev = () => { show("main"); render(); loadNews(); };
+$("#devBack").onclick = leaveDev;
+
+async function devData() {
+  const [users, blocked, results] = await Promise.all([db.list("users"), db.list("blocked"), db.list("results")]);
+  const banned = new Map(blocked.map((b) => [b.id, b]));
+  const people = users.slice();
+  banned.forEach((_, email) => people.some((u) => u.email === email) || people.push({ email, name: "حساب محظور" }));
+  return { people, banned, results };
+}
+
+async function drawDev() {
+  const request = ++devRequest;
+  $("#devTabs").replaceChildren(...DEV_TABS.map((name, i) => button(i === devTab ? "on" : "", name, () => { devTab = i; drawDev(); })));
+  const body = $("#devBody");
+  body.replaceChildren(el("div", "skeleton"), el("div", "skeleton"));
+  $("#dev").scrollTop = 0;
+  try {
+    const data = await devData();
+    if (request !== devRequest) return;
+    body.replaceChildren();
+    [devHome, devStudents, devActivity, devResults, devNews][devTab](body, data);
+  } catch (e) {
+    if (request === devRequest) body.replaceChildren(emptyBox("تعذر التحميل", e.message || "تأكد من الإنترنت وقواعد Firestore"),
+      button("solid wide", "إعادة المحاولة", drawDev));
+  }
+}
+
+function devHome(body, { people, banned, results }) {
+  const since = (time) => people.filter((u) => u.lastSeen > time).length;
+  const today = new Date().setHours(0, 0, 0, 0);
+  const grid = el("div", "stats");
+  grid.append(stat(people.length, "إجمالي الحسابات", true), stat(since(today), "نشط اليوم"), stat(since(Date.now() - 7 * DAY), "نشط هذا الأسبوع"),
+    stat(people.filter((u) => u.firstSeen > Date.now() - 7 * DAY).length, "حسابات جديدة"), stat(results.length, "اختبار محلول"),
+    stat(average(results), "متوسط النتائج"), stat(banned.size, "محظور"), stat(people.filter((u) => !(u.lastSeen > Date.now() - 14 * DAY)).length, "خامل أسبوعين"));
+  const bars = el("div", "panel");
+  bars.append(el("h3", "", "الطلاب حسب الفرقة"));
+  const max = Math.max(1, ...YEARS.map((_, y) => people.filter((u) => u.year === y).length));
+  YEARS.forEach((name, y) => {
+    const count = people.filter((u) => u.year === y).length, line = el("div", "barline"), track = el("span", "track"), fill = el("i");
+    fill.style.width = (count / max) * 100 + "%";
+    track.append(fill);
+    line.append(el("span", "", "الفرقة " + name), track, el("b", "", String(count)));
+    bars.append(line);
+  });
+  body.append(grid, bars);
+}
+
+async function setBlocked(email, blocked, reason = "") {
+  if (email === emailKey()) return toast("لا يمكنك حظر حسابك");
+  try {
+    await (blocked ? db.set("blocked/" + email, { at: Date.now(), reason }) : db.del("blocked/" + email));
+    toast(blocked ? "تم الحظر" : "تم إلغاء الحظر");
+    closeSheet();
+    drawDev();
+  } catch { toast("تعذر تنفيذ العملية"); }
+}
+
+function studentSheet(person, data) {
+  const off = data.banned.has(person.email);
+  const mine = data.results.filter((r) => r.email === person.email).sort((a, b) => b.at - a.at);
+  const head = el("div", "profile-head");
+  head.append(face(person), el("h2", "", person.name), el("p", "mute", person.email), el("p", "mute", levelName(person)));
+  const grid = el("div", "stats");
+  grid.append(stat(ago(person.lastSeen), "آخر ظهور"), stat(person.visits || 0, "مرات الدخول"), stat(mine.length, "اختبارات"), stat(average(mine), "المتوسط"));
+  const joined = el("p", "mute center", person.firstSeen ? "انضم: " + new Date(person.firstSeen).toLocaleDateString("ar-EG") : "");
+  const log = el("div", "panel");
+  log.append(el("h3", "", "آخر النشاط"), ...(person.recent?.length ? person.recent.map((a) => el("p", "mute", `• ${a.text} — ${ago(a.at)}`)) : [el("p", "mute", "لا يوجد نشاط مسجل")]));
+  const scores = el("div", "panel");
+  scores.append(el("h3", "", "النتائج"), ...(mine.length ? mine.map((r) => el("p", "mute", `• ${r.title}: آخر ${r.percent}% · أفضل ${r.best}%`)) : [el("p", "mute", "لم يحل اختبارات بعد")]));
+  const copy = button("wide ghost", "📋 نسخ البريد", async () => {
+    try { await navigator.clipboard.writeText(person.email); toast("تم النسخ"); } catch { toast(person.email); }
+  });
+  const reset = button("wide ghost", "↺ تصفير النتائج", async () => {
+    if (!confirm(`حذف كل نتائج ${person.name}؟`)) return;
+    try {
+      await Promise.all(mine.map((r) => db.del("results/" + r.id)));
+      toast("تم التصفير"); closeSheet(); drawDev();
+    } catch { toast("تعذر التصفير"); }
+  });
+  const block = button("solid wide", off ? "✓ إلغاء الحظر" : "⛔ حظر الحساب", () => {
+    if (off) return setBlocked(person.email, false);
+    const reason = prompt("سبب الحظر (اختياري، يظهر للطالب)", "");
+    if (reason !== null) setBlocked(person.email, true, reason.trim());
+  });
+  const remove = button("wide ghost", "🗑 حذف الحساب وبياناته", async () => {
+    if (person.email === emailKey()) return toast("لا يمكنك حذف حسابك");
+    if (!confirm(`حذف بيانات ${person.email} ونتائجه؟`)) return;
+    const ban = confirm("وهل تريد حظره أيضاً حتى لا يسجل من جديد؟");
+    try {
+      await Promise.all(mine.map((r) => db.del("results/" + r.id)));
+      if (ban) await db.set("blocked/" + person.email, { at: Date.now() });
+      if (person.id) await db.del("users/" + person.id);
+      toast("تم الحذف"); closeSheet(); drawDev();
+    } catch { toast("تعذر الحذف"); }
+  });
+  openSheet(head, grid, joined, log, scores, copy, reset, block, remove);
+}
+
+async function exportCsv(name, rows) {
+  // علامة الاقتباس تمنع Excel من تنفيذ النصوص كمعادلات
+  const cell = (v) => `"${String(v ?? "").replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
+  const data = "\ufeff" + rows.map((r) => r.map(cell).join(",")).join("\n");
+  if (!native) {
+    const a = el("a");
+    a.href = URL.createObjectURL(new Blob([data], { type: "text/csv" }));
+    a.download = name;
+    return a.click();
+  }
+  try {
+    const { uri } = await window.Capacitor.nativePromise("Filesystem", "writeFile", { path: name, data, directory: "CACHE", encoding: "utf8" });
+    await window.Capacitor.nativePromise("Share", "share", { title: name, files: [uri] });
+  } catch { toast("لم يتم التصدير"); }
+}
+
+function devStudents(body, data) {
   const search = el("input", "input");
   search.placeholder = "🔍 ابحث بالاسم أو البريد";
-  const years = el("div", "switch"), list = el("div", "grid");
+  const filters = el("div", "chips"), list = el("div", "grid");
   const email = el("input", "input");
   Object.assign(email, { type: "email", placeholder: "حظر بريد لم يسجل بعد", dir: "ltr" });
   const manual = el("div", "panel");
-  const setBlocked = async (address, blocked) => {
-    if (address === emailKey()) return toast("لا يمكنك حظر حسابك");
-    try {
-      await (blocked ? db.set("blocked/" + address, { at: Date.now() }) : db.del("blocked/" + address));
-      toast(blocked ? "تم الحظر" : "تم إلغاء الحظر");
-      drawDev();
-    } catch { toast("تعذر تنفيذ العملية"); }
-  };
-  manual.append(email, button("wide ghost", "حظر", () => {
+  manual.append(email, button("wide ghost", "حظر البريد", () => {
     const value = email.value.trim().toLowerCase();
     if (!/^[^\s/@]+@[^\s/@]+\.[^\s/@]+$/.test(value)) return toast("اكتب بريداً صحيحاً");
     setBlocked(value, true);
   }));
-  body.append(search, years, list, manual);
-  let users, blocked;
-  try {
-    [users, blocked] = await Promise.all([db.list("users"), db.list("blocked")]);
-  } catch {
-    return list.append(emptyBox("تعذر تحميل المستخدمين", "تأكد من إعداد Firestore"));
-  }
-  if (request !== devRequest) return;
-  const banned = new Set(blocked.map((b) => b.id));
-  const people = new Map(users.map((u) => [u.email, u]));
-  banned.forEach((a) => people.has(a) || people.set(a, { email: a, name: "حساب محظور" }));
-  let year = -1;
+  const tests = [["الكل", () => true], ["نشط اليوم", (u) => u.lastSeen > new Date().setHours(0, 0, 0, 0)],
+    ["خامل", (u) => !(u.lastSeen > Date.now() - 14 * DAY)], ["محظور", (u) => data.banned.has(u.email)],
+    ...YEARS.map((n, y) => ["فرقة " + n, (u) => u.year === y])];
+  let active = 0, shown = [];
   const draw = () => {
-    years.replaceChildren(...["الكل", ...YEARS, "المحظورون"].map((name, i) => button(year === i - 1 ? "on" : "", name, () => { year = i - 1; draw(); })));
+    filters.replaceChildren(...tests.map(([name], i) => button(active === i ? "on" : "", name, () => { active = i; draw(); })));
     const text = search.value.trim().toLowerCase();
-    const shown = [...people.values()].filter((u) => (u.name + " " + u.email).toLowerCase().includes(text) &&
-      (year < 0 || (year === 3 ? banned.has(u.email) : u.year === year)));
+    shown = data.people.filter((u) => `${u.name} ${u.email}`.toLowerCase().includes(text) && tests[active][1](u))
+      .sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0));
     list.replaceChildren(el("p", "summary", shown.length + " حساب"), ...shown.map((u) => {
-      const card = el("div", "xcard person");
-      const off = banned.has(u.email);
-      const info = el("div", "grow");
-      info.append(el("h3", "", u.name), el("p", "mute", u.email),
-        el("p", "mute", u.year === undefined ? "" : levelName(u)));
-      const remove = button("chip", "حذف", async () => {
-        if (u.email === emailKey()) return toast("لا يمكنك حذف حسابك");
-        if (!confirm(`حذف بيانات ${u.email} ونتائجه؟`)) return;
-        const ban = confirm("وهل تريد حظره أيضاً حتى لا يسجل من جديد؟");
-        try {
-          const results = await db.list("results");
-          await Promise.all(results.filter((r) => r.email === u.email).map((r) => db.del("results/" + r.id)));
-          if (ban) await db.set("blocked/" + u.email, { at: Date.now() });
-          if (u.id) await db.del("users/" + u.id);
-          toast("تم الحذف");
-          drawDev();
-        } catch { toast("تعذر الحذف"); }
-      });
-      const face = el("div", "badge", u.name.trim()[0] || "؟");
-      if (u.photo?.startsWith("data:image/")) { face.textContent = ""; face.style.background = `center/cover url("${u.photo}")`; }
-      card.append(face, info, remove,
-        button("chip" + (off ? " on" : ""), off ? "إلغاء الحظر" : "حظر", () => {
-          if (confirm((off ? "إلغاء حظر " : "حظر ") + u.email + "؟")) setBlocked(u.email, !off);
-        }));
+      const card = button("xcard person", "", () => studentSheet(u, data)), info = el("div", "grow");
+      info.append(el("h3", "", u.name), el("p", "mute", u.email), el("p", "mute", `${ago(u.lastSeen)}${data.banned.has(u.email) ? " · ⛔ محظور" : ""}`));
+      card.append(face(u), info);
       return card;
     }));
   };
   search.oninput = draw;
+  body.append(search, filters, button("wide ghost", "⬇ تصدير القائمة (Excel)", () => exportCsv("students.csv",
+    [["الاسم", "البريد", "الفرقة", "الترم", "آخر ظهور", "مرات الدخول", "محظور"],
+      ...shown.map((u) => [u.name, u.email, YEARS[u.year], TERMS[u.term], u.lastSeen ? new Date(u.lastSeen).toLocaleString("ar-EG") : "", u.visits || 0, data.banned.has(u.email) ? "نعم" : "لا"])])), list, manual);
   draw();
 }
 
-async function devResults(body) {
-  const request = devRequest;
-  const search = el("input", "input");
-  search.placeholder = "🔍 ابحث بالطالب أو الامتحان";
+function devActivity(body, data) {
+  const events = data.people.flatMap((u) => (u.recent || []).map((a) => ({ ...a, person: u }))).sort((a, b) => b.at - a.at).slice(0, 80);
+  if (!events.length) return body.append(emptyBox("لا يوجد نشاط بعد", "يظهر هنا دخول الطلاب وما يفتحونه"));
   const list = el("div", "grid");
-  body.append(search, list);
-  let results;
-  try {
-    results = (await db.list("results")).sort((a, b) => b.at - a.at);
-  } catch {
-    return list.append(emptyBox("تعذر تحميل النتائج", "تأكد من تحديث قواعد Firestore"));
-  }
+  list.append(...events.map((e) => {
+    const card = button("xcard person", "", () => studentSheet(e.person, data)), info = el("div", "grow");
+    info.append(el("h3", "", e.person.name), el("p", "mute", e.text), el("p", "mute", ago(e.at)));
+    card.append(face(e.person), info);
+    return card;
+  }));
+  body.append(list);
+}
+
+function devResults(body, { results, people }) {
+  if (!results.length) return body.append(emptyBox("لا توجد نتائج", "تظهر هنا بعد حل الطلاب للاختبارات"));
+  const board = [...new Set(results.map((r) => r.email))].map((email) => {
+    const mine = results.filter((r) => r.email === email);
+    return { name: mine[0].name, count: mine.length, score: Math.round(mine.reduce((n, r) => n + r.best, 0) / mine.length) };
+  }).sort((a, b) => b.score - a.score || b.count - a.count).slice(0, 10);
+  const top = el("div", "panel");
+  top.append(el("h3", "", "🏆 لوحة المتفوقين"), ...board.map((b, i) => el("p", "mute", `${["🥇", "🥈", "🥉"][i] || i + 1 + "."} ${b.name} — ${b.score}% · ${b.count} اختبار`)));
+  const exams = el("div", "panel");
+  exams.append(el("h3", "", "متوسط كل اختبار"), ...[...new Set(results.map((r) => r.examId))].map((id) => {
+    const mine = results.filter((r) => r.examId === id);
+    return el("p", "mute", `• ${mine[0].title}: ${average(mine)} · ${mine.length} طالب`);
+  }));
+  body.append(top, exams, button("wide ghost", "⬇ تصدير النتائج (Excel)", () => exportCsv("results.csv",
+    [["الاسم", "البريد", "الاختبار", "آخر نتيجة", "أفضل نتيجة", "التاريخ"],
+      ...results.map((r) => [r.name, r.email, r.title, r.percent, r.best, new Date(r.at).toLocaleString("ar-EG")])])));
+}
+
+/* ===== الإعلانات ===== */
+const newsPath = (l) => `levels/y${l.year + 1}-t${l.term + 1}/announcements`;
+async function devNews(body) {
+  const request = devRequest;
+  const text = el("textarea", "input");
+  Object.assign(text, { rows: 3, maxLength: 300, placeholder: "اكتب الإعلان..." });
+  const target = el("select", "input");
+  target.append(new Option("كل الطلاب", "all"), ...LEVELS.map((l, i) => new Option(levelName(l), i)));
+  const list = el("div", "grid");
+  const send = button("solid wide", "📢 نشر الإعلان", async () => {
+    if (!text.value.trim()) return toast("اكتب الإعلان أولاً");
+    send.disabled = true;
+    const id = "n" + Date.now();
+    try {
+      await Promise.all((target.value === "all" ? LEVELS : [LEVELS[target.value]]).map((l) => db.set(`${newsPath(l)}/${id}`, { text: text.value.trim(), at: Date.now() })));
+      toast("نُشر الإعلان"); drawDev();
+    } catch { toast("تعذر النشر"); send.disabled = false; }
+  });
+  const form = el("div", "panel");
+  form.append(text, target, send);
+  body.append(form, list);
+  const all = await Promise.all(LEVELS.map((l) => db.list(newsPath(l)).catch(() => [])));
   if (request !== devRequest) return;
-  const draw = () => {
-    const text = search.value.trim().toLowerCase();
-    const shown = results.filter((r) => `${r.name} ${r.email} ${r.title}`.toLowerCase().includes(text));
-    list.replaceChildren(el("p", "summary", shown.length + " نتيجة"), ...shown.map((r) => {
-      const card = el("div", "xcard person"), info = el("div", "grow");
-      info.append(el("h3", "", r.name), el("p", "mute", r.title), el("p", "mute", `${levelName(r)} · آخر ${r.percent}% · أفضل ${r.best}%`));
-      card.append(el("div", "badge", r.best + "%"), info);
+  const merged = new Map();
+  all.forEach((items, i) => items.forEach((n) => merged.set(n.id, { ...n, levels: [...(merged.get(n.id)?.levels || []), LEVELS[i]] })));
+  list.append(...[...merged.values()].sort((a, b) => b.at - a.at).map((n) => {
+    const card = el("div", "xcard");
+    card.append(el("p", "", n.text), el("p", "mute", `${n.levels.length === 6 ? "كل الطلاب" : levelName(n.levels[0])} · ${ago(n.at)}`),
+      button("chip", "حذف", async () => {
+        if (!confirm("حذف الإعلان؟")) return;
+        try { await Promise.all(n.levels.map((l) => db.del(`${newsPath(l)}/${n.id}`))); toast("تم الحذف"); drawDev(); } catch { toast("تعذر الحذف"); }
+      }));
+    return card;
+  }));
+}
+async function loadNews() {
+  if (!profile) return;
+  const box = $("#news");
+  try {
+    const items = (await db.list(newsPath(profile))).sort((a, b) => b.at - a.at).slice(0, 3);
+    box.replaceChildren(...items.map((n) => {
+      const card = el("div", "news");
+      card.append(el("b", "", "📢"), el("p", "", n.text));
       return card;
     }));
-    if (!shown.length) list.append(emptyBox("لا توجد نتائج", "تظهر هنا بعد حل الطلاب للامتحانات"));
-  };
-  search.oninput = draw;
-  draw();
+  } catch {}
 }
+
+/* ===== زر الرجوع في أندرويد ===== */
+let exitAt = 0;
+function onBack() {
+  if (history.state?.layer || $("#sheet").classList.contains("open") || $("#drawer").classList.contains("open") || !$("#viewer").hidden) return closeSheet();
+  if (!$("#editor").hidden) return leaveEditor() && closeEditor();
+  if (!$("#dev").hidden) return leaveDev();
+  if (!$("#main").hidden && tab !== 2) return go(2);
+  if (Date.now() - exitAt < 2000) return native && window.Capacitor.nativePromise("App", "exitApp", {});
+  exitAt = Date.now();
+  toast("اضغط رجوع مرة أخرى للخروج");
+}
+if (native) window.Capacitor.addListener("App", "backButton", onBack);

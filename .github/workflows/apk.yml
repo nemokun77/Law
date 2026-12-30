@@ -38,7 +38,7 @@ jobs:
           npx cap add android
           cp app-assets/google-services.json android/app/
           sed -i 's/^ext {/ext {\n    rgcfaIncludeGoogle = true/' android/variables.gradle
-          sed -i 's/versionCode 1$/versionCode 6/; s/versionName "1.0"/versionName "6.0"/' android/app/build.gradle
+          sed -i 's/versionCode 1$/versionCode 7/; s/versionName "1.0"/versionName "7.0"/' android/app/build.gradle
           sed -i 's|<uses-permission android:name="android.permission.INTERNET" />|&\n    <uses-permission android:name="android.permission.VIBRATE" />|' android/app/src/main/AndroidManifest.xml
           cp -r app-assets/res/. android/app/src/main/res/
           # شاشة البداية بأيقونة التطبيق بدل شعار Capacitor

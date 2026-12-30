@@ -37,7 +37,7 @@ function toast(text) {
 const soon = () => toast("سنبرمج هذه الخاصية في المرحلة القادمة");
 
 let user = null, profile = null, tab = 2;
-function show(id) { ["login", "setup", "main", "dev", "choose"].forEach((s) => ($("#" + s).hidden = s !== id)); }
+function show(id) { ["login", "setup", "main", "dev", "editor"].forEach((s) => ($("#" + s).hidden = s !== id)); }
 
 async function enter(account) {
   user = account;
@@ -124,6 +124,7 @@ function go(next) {
   tab = next;
   if (profile && user && next !== 2) renderSection(SECTION_OF[next]);
   updateFab();
+  if (next === 2 && profile) loadNews();
   $("nav").style.setProperty("--tab", next);
   $("#pill").classList.toggle("hide", next === 2);
 }

@@ -17,7 +17,10 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
       - run: npm install
-      - run: python3 tools/content.py
+      - name: PDF viewer
+        run: |
+          mkdir -p www/vendor
+          cp node_modules/pdfjs-dist/build/pdf.min.js node_modules/pdfjs-dist/build/pdf.worker.min.js www/vendor/
       - name: Fonts
         run: |
           mkdir -p www/fonts

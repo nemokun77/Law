@@ -3,3 +3,4 @@ android/
 www/fonts/
 *.keystore
 *.apk
+www/vendor/

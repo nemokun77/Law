@@ -36,7 +36,7 @@ function toast(text) {
 const soon = () => toast("سنبرمج هذه الخاصية في المرحلة القادمة");
 
 let user = null, profile = null, tab = 2;
-function show(id) { ["login", "setup", "main", "dev"].forEach((s) => ($("#" + s).hidden = s !== id)); }
+function show(id) { ["login", "setup", "main", "dev", "choose"].forEach((s) => ($("#" + s).hidden = s !== id)); }
 
 function enter(account) {
   user = account;
@@ -114,7 +114,8 @@ function go(next) {
   $$("nav button").forEach((b, i) => b.classList.toggle("on", i === next));
   $("#composer").classList.toggle("off", next !== 2);
   tab = next;
-  if (next === 3 && profile && user) renderExams(page("exams"));
+  if (profile && user && next !== 2) renderSection(SECTION_OF[next]);
+  updateFab();
   $("nav").style.setProperty("--tab", next);
   $("#pill").classList.toggle("hide", next === 2);
 }
@@ -156,7 +157,7 @@ $("#settings").onclick = () => {
     $("#note").textContent = "";
   });
   out.style.cssText = "background:#fff;color:#060608";
-  const extra = isAdmin ? [button("solid wide", "صفحة المطور", () => { closeSheet(); openDev(); })] : [];
+  const extra = isAdmin ? [button("solid wide", "لوحة المشرف", () => { closeSheet(); showChoose(); })] : [];
   openSheet(el("h2", "", "الإعدادات"), ...extra, form, out);
 };
 
@@ -168,45 +169,9 @@ const SECTIONS = {
   exams: ["الامتحانات", "امتحانات"],
   questions: ["الأسئلة", "أسئلة"],
 };
-const openFile = (item) => openSheet(el("h2", "", item.title), el("p", "mute", "ملف PDF"),
-  button("solid wide", "قراءة", soon), button("solid wide", "تنزيل", soon));
-
+const SECTION_OF = ["books", "notes", null, "exams", "questions"];
 function render() {
-  for (const [section, [heading, word]] of Object.entries(SECTIONS)) {
-    const box = page(section === "questions" ? "qa" : section);
-    const files = (window.CONTENT || []).filter((f) =>
-      f.section === section && f.year === profile.year && f.term === profile.term);
-    if (section === "exams") { renderExams(box); continue; }
-    const top = el("div", "title");
-    top.append(el("h2", "", heading), el("span", "mute", files.length ? files.length + " ملف" : ""));
-    box.replaceChildren(top);
-    if (!files.length) {
-      const empty = el("div", "empty");
-      empty.append(el("div", "badge", "∅"), el("h3", "", "لا توجد " + word + " بعد"),
-        el("p", "mute", `لم تُضف ملفات للفرقة ${YEARS[profile.year]} · الترم ${TERMS[profile.term]}`));
-      box.append(empty);
-    } else if (section === "books") {
-      const shelf = el("div", "books");
-      files.forEach((item, i) => {
-        const b = button("book", "", () => openFile(item));
-        b.style.setProperty("--n", i);
-        const cover = el("div", "cover");
-        cover.append(el("span", "small", "قانوني"), el("h3", "", item.title), el("span", "small", "PDF"));
-        b.append(cover);
-        shelf.append(b);
-      });
-      box.append(shelf);
-    } else {
-      files.forEach((item, i) => {
-        const c = button("card", "", () => openFile(item));
-        c.style.setProperty("--n", i);
-        const g = el("div", "grow");
-        g.append(el("h3", "", item.title), el("p", "mute", "PDF"));
-        c.append(el("div", "badge", String(i + 1)), g, el("span", "", "‹"));
-        box.append(c);
-      });
-    }
-  }
+  Object.keys(SECTIONS).forEach(renderSection);
 }
 
 function message(text, who) {

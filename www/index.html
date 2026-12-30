@@ -48,6 +48,7 @@
     <div class="page" data-page="exams"></div>
     <div class="page" data-page="qa"></div>
   </div>
+  <button id="fab" class="solid" aria-label="إضافة" hidden>＋</button>
   <form id="composer">
     <input id="ask" placeholder="اسأل مساعدك القانوني..." autocomplete="off">
     <button class="solid icon" aria-label="إرسال" data-i="up"></button>
@@ -71,11 +72,15 @@
   <div id="devBody"></div>
 </section>
 
+<section id="choose" class="screen" hidden></section>
+
+<div id="viewer" hidden></div>
 <div id="shade" hidden></div>
 <div id="sheet" role="dialog" aria-modal="true"><div class="grab"></div><div id="sheetBody"></div></div>
 <div id="toast" role="status"></div>
-<script src="content.js"></script>
+<script src="vendor/pdf.min.js"></script>
 <script src="app.js"></script>
 <script src="admin.js"></script>
+<script src="content-admin.js"></script>
 </body>
 </html>

@@ -8,7 +8,7 @@ const db = native ? {
   del: (reference) => fs("deleteDocument", { reference }),
 } : {
   get: async (path) => memory.get(path) || null,
-  list: async (path) => [...memory].filter(([k]) => k.startsWith(path + "/")).map(([k, v]) => ({ id: k.split("/").pop(), ...v })),
+  list: async (path) => [...memory].filter(([k]) => k.startsWith(path + "/") && !k.slice(path.length + 1).includes("/")).map(([k, v]) => ({ id: k.split("/").pop(), ...v })),
   set: async (path, data) => void memory.set(path, data),
   del: async (path) => void memory.delete(path),
 };
@@ -39,7 +39,8 @@ async function startSession() {
   syncUser();
   // لا يقرأ هذا المستند إلا حساب المشرف حسب قواعد Firestore
   isAdmin = !native || (await db.get("admin/check").then(() => true, () => false));
-  if (isAdmin) openDev();
+  updateFab();
+  if (isAdmin) showChoose();
 }
 
 function emptyBox(head, note) {
@@ -157,7 +158,10 @@ function takeExam(exam, box, preview = false) {
     const percent = total ? Math.round((got / total) * 100) : null;
     if (!preview && percent !== null) {
       const key = `score:${user.uid}:${exam.id}`;
-      store.set(key, Math.max(percent, store.get(key) || 0));
+      const best = Math.max(percent, store.get(key) || 0);
+      store.set(key, best);
+      db.set(`results/${user.uid}_${exam.id}`, { uid: user.uid, email: emailKey(), name: profile.name, examId: exam.id,
+        title: exam.title, year: profile.year, term: profile.term, percent, best, at: Date.now() }).catch(() => {});
     }
     $("#sheetBody").replaceChildren(el("p", "kicker", "نتيجتك"), el("h1", "", percent === null ? "تم التسليم" : percent + "%"),
       el("p", "mute", (total ? `${got} من ${total} درجة` : "") + (essays ? " · المقالي تقارنه بالإجابة النموذجية" : "")),
@@ -173,7 +177,7 @@ function takeExam(exam, box, preview = false) {
 
 /* ===== لوحة المطور ===== */
 let devTab = 0, devLevel = null, devRequest = 0, dirty = false;
-const DEV_TABS = ["نظرة عامة", "الامتحانات", "الطلاب", "الملفات"];
+const DEV_TABS = ["نظرة عامة", "الحسابات", "النتائج", "الامتحانات"];
 const levelName = (l) => `الفرقة ${YEARS[l.year]} · الترم ${TERMS[l.term]}`;
 const LEVELS = YEARS.flatMap((_, year) => TERMS.map((_, term) => ({ year, term })));
 
@@ -183,7 +187,7 @@ function openDev() {
   drawDev();
 }
 const leaveEditor = () => !dirty || confirm("هناك تعديلات لم تُنشر. تجاهلها؟");
-$("#devBack").onclick = () => { if (!leaveEditor()) return; dirty = false; show("main"); render(); };
+$("#devBack").onclick = () => { if (!leaveEditor()) return; dirty = false; showChoose(); };
 
 function drawDev() {
   devRequest++;
@@ -195,7 +199,7 @@ function drawDev() {
   })));
   const body = $("#devBody");
   body.replaceChildren();
-  [devHome, devExams, devUsers, devFiles][devTab](body);
+  [devHome, devUsers, devResults, devExams][devTab](body);
   $("#dev").scrollTop = 0;
 }
 
@@ -209,25 +213,26 @@ async function devHome(body) {
   const request = devRequest;
   body.append(el("p", "mute center", "جارٍ جمع الإحصائيات..."));
   try {
-    const [users, blocked, ...perLevel] = await Promise.all([db.list("users"), db.list("blocked"),
+    const [users, blocked, results, ...perLevel] = await Promise.all([db.list("users"), db.list("blocked"), db.list("results"),
       ...LEVELS.map((l) => db.list(examsPath(l.year, l.term)))]);
     if (request !== devRequest) return;
     const exams = perLevel.flat();
     const grid = el("div", "stats");
     grid.append(stat(users.length, "طالب مسجل", true), stat(exams.length, "امتحان"),
-      stat(exams.reduce((n, e) => n + e.questions.length, 0), "سؤال"), stat(blocked.length, "حساب محظور"));
+      stat(results.length, "نتيجة"), stat(results.length ? Math.round(results.reduce((n, r) => n + r.best, 0) / results.length) + "%" : "—", "متوسط النتائج"),
+      stat(blocked.length, "حساب محظور"));
     const bars = el("div", "panel");
     bars.append(el("h3", "", "الامتحانات حسب الفرقة · اضغط للإدارة"));
     const max = Math.max(1, ...perLevel.map((e) => e.length));
     LEVELS.forEach((l, i) => {
-      const line = button("barline", "", () => { devLevel = { ...l }; devTab = 1; drawDev(); });
+      const line = button("barline", "", () => { devLevel = { ...l }; devTab = 3; drawDev(); });
       const track = el("span", "track"), fill = el("i");
       fill.style.width = (perLevel[i].length / max) * 100 + "%";
       track.append(fill);
       line.append(el("span", "", levelName(l)), track, el("b", "", String(perLevel[i].length)));
       bars.append(line);
     });
-    body.replaceChildren(grid, button("solid wide", "＋ امتحان جديد", () => { devTab = 1; drawDev(); examForm(); }), bars);
+    body.replaceChildren(grid, button("solid wide", "＋ امتحان جديد", () => { devTab = 3; drawDev(); examForm(); }), bars);
   } catch (e) {
     if (request === devRequest) body.replaceChildren(emptyBox("تعذر التحميل", e.message || "تأكد من الإنترنت وقواعد Firestore"));
   }
@@ -506,7 +511,20 @@ async function devUsers(body) {
       const info = el("div", "grow");
       info.append(el("h3", "", u.name), el("p", "mute", u.email),
         el("p", "mute", u.year === undefined ? "" : levelName(u)));
-      card.append(el("div", "badge", u.name.trim()[0] || "؟"), info,
+      const remove = button("chip", "حذف", async () => {
+        if (u.email === emailKey()) return toast("لا يمكنك حذف حسابك");
+        if (!confirm(`حذف بيانات ${u.email} ونتائجه؟`)) return;
+        const ban = confirm("وهل تريد حظره أيضاً حتى لا يسجل من جديد؟");
+        try {
+          const results = await db.list("results");
+          await Promise.all(results.filter((r) => r.email === u.email).map((r) => db.del("results/" + r.id)));
+          if (ban) await db.set("blocked/" + u.email, { at: Date.now() });
+          if (u.id) await db.del("users/" + u.id);
+          toast("تم الحذف");
+          drawDev();
+        } catch { toast("تعذر الحذف"); }
+      });
+      card.append(el("div", "badge", u.name.trim()[0] || "؟"), info, remove,
         button("chip" + (off ? " on" : ""), off ? "إلغاء الحظر" : "حظر", () => {
           if (confirm((off ? "إلغاء حظر " : "حظر ") + u.email + "؟")) setBlocked(u.email, !off);
         }));
@@ -517,8 +535,30 @@ async function devUsers(body) {
   draw();
 }
 
-function devFiles(body) {
-  const grid = el("div", "stats");
-  LEVELS.forEach((l) => grid.append(stat((window.CONTENT || []).filter((f) => f.year === l.year && f.term === l.term).length, levelName(l))));
-  body.append(el("p", "summary", "الملفات المضمنة في هذه النسخة · الرفع من التطبيق في مرحلة قادمة"), grid);
+async function devResults(body) {
+  const request = devRequest;
+  const search = el("input", "input");
+  search.placeholder = "🔍 ابحث بالطالب أو الامتحان";
+  const list = el("div", "grid");
+  body.append(search, list);
+  let results;
+  try {
+    results = (await db.list("results")).sort((a, b) => b.at - a.at);
+  } catch {
+    return list.append(emptyBox("تعذر تحميل النتائج", "تأكد من تحديث قواعد Firestore"));
+  }
+  if (request !== devRequest) return;
+  const draw = () => {
+    const text = search.value.trim().toLowerCase();
+    const shown = results.filter((r) => `${r.name} ${r.email} ${r.title}`.toLowerCase().includes(text));
+    list.replaceChildren(el("p", "summary", shown.length + " نتيجة"), ...shown.map((r) => {
+      const card = el("div", "xcard person"), info = el("div", "grow");
+      info.append(el("h3", "", r.name), el("p", "mute", r.title), el("p", "mute", `${levelName(r)} · آخر ${r.percent}% · أفضل ${r.best}%`));
+      card.append(el("div", "badge", r.best + "%"), info);
+      return card;
+    }));
+    if (!shown.length) list.append(emptyBox("لا توجد نتائج", "تظهر هنا بعد حل الطلاب للامتحانات"));
+  };
+  search.oninput = draw;
+  draw();
 }

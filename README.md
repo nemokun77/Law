@@ -4,7 +4,6 @@
 
 بناء APK: تعديل `.apk-request` أو تشغيل Build APK يدوياً، ثم التوقيع خارج GitHub.
 
-## إضافة الملفات
+## المحتوى
 
-ضع ملفات PDF في `www/content/y<الفرقة>-t<الترم>/` داخل `books` أو `notes` أو `exams` أو `questions`.
-مثال: `www/content/y2-t1/books/القانون المدني.pdf`
+يضيفه المشرف من داخل التطبيق ويُحفظ في Firestore.

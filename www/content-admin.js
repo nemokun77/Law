@@ -200,6 +200,15 @@ async function loadFile(path, item, progress) {
   store.set("saved:" + item.id, true);
   return data;
 }
+// نسخة ثانية في «المستندات/قانوني»؛ حذفها من الهاتف لا يمس نسخة التطبيق
+async function exportToPhone(item, data) {
+  if (!native) return true;
+  const name = item.title.replace(/[\\/:*?"<>|\x00-\x1f]/g, " ").trim().slice(0, 60) || "ملف";
+  try {
+    await fsCall("writeFile", { path: `قانوني/${name} - ${item.id.slice(-4)}.pdf`, data, directory: "DOCUMENTS", recursive: true });
+    return true;
+  } catch { return false; }
+}
 const toBytes = (data) => Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
 async function deleteSaved(item) {
   memoryFiles.delete(item.id);
@@ -248,13 +257,16 @@ function openItem(section, level, item) {
     const info = () => (status.textContent = `PDF · ${(item.size / 1048576).toFixed(1)} ميجا${store.get("saved:" + item.id) ? " · ✓ محفوظ داخل التطبيق" : ""}`);
     info();
     let busy = false;
-    const run = (then) => async () => {
+    const run = (then, always) => async () => {
       if (busy) return;
       busy = true;
       bar.hidden = false;
+      const first = !store.get("saved:" + item.id);
       try {
         const data = await loadFile(path, item, (p) => { fill.style.width = p + "%"; status.textContent = `جارٍ التنزيل ${p}%`; });
         info();
+        // تُحفظ نسخة الهاتف عند أول تحميل، أو عند الضغط على «تنزيل»
+        if (first || always) toast((await exportToPhone(item, data)) ? "حُفظ في التطبيق وفي المستندات/قانوني" : "حُفظ في التطبيق، وتعذر حفظ نسخة في الهاتف");
         await then(data);
       } catch (e) {
         status.textContent = "تعذر التنزيل: " + (e.message || "تأكد من الإنترنت");
@@ -265,8 +277,7 @@ function openItem(section, level, item) {
     const refresh = () => renderSection(section, true);
     nodes.push(status, bar,
       button("solid wide", "📖 قراءة", run((data) => { refresh(); return readPdf(item, data); })),
-      button("wide ghost", "⬇ تنزيل داخل التطبيق", run(() => { refresh(); toast("تم التنزيل · يمكنك قراءته بدون إنترنت"); })),
-      button("wide ghost", "إزالة التنزيل من الجهاز", async () => { await deleteSaved(item); info(); refresh(); toast("أزيل من الجهاز"); }));
+      button("wide ghost", "⬇ تنزيل في التطبيق والهاتف", run(refresh, true)));
   }
   if (isAdmin) nodes.push(button("wide ghost", "🗑 حذف للجميع (مشرف)", async () => {
     if (!confirm(`حذف "${item.title}" لجميع الطلاب؟`)) return;

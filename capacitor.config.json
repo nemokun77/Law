@@ -1,8 +1,17 @@
 {
   "appId": "com.nemokun.law",
-  "appName": "قانوني",
+  "appName": "\u0642\u0627\u0646\u0648\u0646\u064a",
   "webDir": "www",
   "plugins": {
-    "FirebaseAuthentication": { "skipNativeAuth": false, "providers": ["google.com"] }
+    "FirebaseAuthentication": {
+      "skipNativeAuth": false,
+      "providers": [
+        "google.com"
+      ]
+    }
+  },
+  "android": {
+    "adjustMarginsForEdgeToEdge": "auto",
+    "backgroundColor": "#ffffff"
   }
 }

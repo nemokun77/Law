@@ -16,6 +16,7 @@ const I = {
   ask: "M4 5h16v12H10l-5 4v-4H4zM10 9.500a2 2 0 113 1.700c-.7.4-1 .8-1 1.300M12 15h.01",
   sliders: "M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4",
   up: "M12 19V5M6 11l6-6 6 6",
+  dots: "M12 5h.01M12 12h.01M12 19h.01",
 };
 $$("[data-i]").forEach((n) => n.insertAdjacentHTML("afterbegin", `<svg viewBox="0 0 24 24"><path d="${I[n.dataset.i]}"/></svg>`));
 
@@ -38,10 +39,17 @@ const soon = () => toast("سنبرمج هذه الخاصية في المرحلة
 let user = null, profile = null, tab = 2;
 function show(id) { ["login", "setup", "main", "dev", "choose"].forEach((s) => ($("#" + s).hidden = s !== id)); }
 
-function enter(account) {
+async function enter(account) {
   user = account;
   profile = store.get("profile:" + user.uid);
   if (profile) return home();
+  // استرجاع الملف من السحابة بعد إعادة التثبيت
+  const cloud = await db.get("users/" + user.uid).catch(() => null);
+  if (cloud?.name) {
+    profile = { name: cloud.name, year: cloud.year, term: cloud.term, photo: cloud.photo || "" };
+    store.set("profile:" + user.uid, profile);
+    return home();
+  }
   show("setup");
   buildProfile($("#profile"), { name: user.displayName || "", year: 0, term: 0 }, "حفظ والبدء", home);
 }
@@ -85,7 +93,7 @@ function buildProfile(form, values, action, done) {
     e.preventDefault();
     if (!name.value.trim()) return toast("اكتب اسمك أولاً");
     const data = new FormData(form);
-    profile = { name: name.value.trim(), year: +data.get("year"), term: +data.get("term") };
+    profile = { name: name.value.trim(), year: +data.get("year"), term: +data.get("term"), photo: profile?.photo || "" };
     store.set("profile:" + user.uid, profile);
     done();
   };
@@ -94,7 +102,7 @@ function buildProfile(form, values, action, done) {
 function header() {
   $("#hello").textContent = "أهلاً، " + profile.name;
   $("#level").replaceChildren(el("span", "", "الفرقة " + YEARS[profile.year]), el("span", "", "الترم " + TERMS[profile.term]));
-  $("#avatar").textContent = profile.name.trim()[0];
+  paintAvatar($("#avatar"));
   render();
 }
 function home() {
@@ -122,6 +130,7 @@ function go(next) {
 $$("nav button").forEach((b) => (b.onclick = () => { buzz(); go(+b.dataset.tab); }));
 
 let start = null;
+
 $("#pager").addEventListener("touchstart", (e) => (start = e.target.closest(".chips") ? null : e.touches[0]), { passive: true });
 $("#pager").addEventListener("touchend", (e) => {
   if (!start) return;
@@ -129,16 +138,20 @@ $("#pager").addEventListener("touchend", (e) => {
   if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.8) { buzz(); go(tab + (dx > 0 ? 1 : -1)); }
 });
 
+// طبقة واحدة مفتوحة في كل وقت (قائمة سفلية أو جانبية أو قارئ) وزر الرجوع يغلقها
+function pushLayer() { if (!history.state?.layer) history.pushState({ layer: true }, ""); }
 function openSheet(...nodes) {
+  $("#drawer").classList.remove("open");
   $("#sheetBody").replaceChildren(...nodes);
   $("#shade").hidden = false;
   $("#sheet").scrollTop = 0;
   $("#sheet").classList.add("open");
-  history.pushState({ sheet: true }, "");
+  pushLayer();
 }
 function hideSheet() { $("#sheet").classList.remove("open"); $("#shade").hidden = true; }
-const closeSheet = () => (history.state?.sheet ? history.back() : hideSheet());
-addEventListener("popstate", hideSheet);
+function hideLayers() { hideSheet(); $("#drawer").classList.remove("open"); closeViewer(); }
+const closeSheet = () => (history.state?.layer ? history.back() : hideLayers());
+addEventListener("popstate", hideLayers);
 $("#shade").onclick = closeSheet;
 let pull = null;
 $(".grab").addEventListener("touchstart", (e) => (pull = e.touches[0].clientY), { passive: true });
@@ -147,27 +160,12 @@ $(".grab").onclick = closeSheet;
 
 const button = (cls, text, onclick) => Object.assign(el("button", cls, text), { type: "button", onclick });
 
-$("#settings").onclick = () => {
-  const form = el("form");
-  buildProfile(form, profile, "حفظ التغييرات", () => { header(); syncUser(); closeSheet(); toast("تم الحفظ"); });
-  const out = button("solid wide ghost", "تسجيل الخروج", async () => {
-    if (native) await firebase("signOut").catch(() => {});
-    closeSheet();
-    show("login");
-    $("#note").textContent = "";
-  });
-  out.style.cssText = "background:#fff;color:#060608";
-  const extra = isAdmin ? [button("solid wide", "لوحة المشرف", () => { closeSheet(); showChoose(); })] : [];
-  openSheet(el("h2", "", "الإعدادات"), ...extra, form, out);
-};
-
-// الملفات تظهر حسب فرقة الطالب وترمه فقط
 const page = (name) => $(`[data-page=${name}]`);
 const SECTIONS = {
-  books: ["الكتب الدراسية", "كتب"],
-  notes: ["المذكرات", "مذكرات"],
-  exams: ["الامتحانات", "امتحانات"],
-  questions: ["الأسئلة", "أسئلة"],
+  books: ["كتب الوزارة", "كتب", "الكتب الرسمية المقررة"],
+  notes: ["المذكرات", "مذكرات", "مذكرات خارجية للمراجعة"],
+  exams: ["الامتحانات السابقة", "امتحانات", "امتحانات الميد والفاينل"],
+  questions: ["أسئلة تدريبية", "أسئلة", "للتدريب والاجتهاد الشخصي"],
 };
 const SECTION_OF = ["books", "notes", null, "exams", "questions"];
 function render() {

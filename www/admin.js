@@ -14,11 +14,12 @@ const db = native ? {
 };
 
 let isAdmin = false, sessionUid = null;
-const examsPath = (year, term) => `levels/y${year + 1}-t${term + 1}/exams`;
+let devSection = "exams";
+const examsPath = (year, term, section = devSection) => `levels/y${year + 1}-t${term + 1}/${section}`;
 const emailKey = () => (user.email || "").toLowerCase();
 
 function syncUser() {
-  db.set("users/" + user.uid, { name: profile.name, email: emailKey(), year: profile.year, term: profile.term })
+  db.set("users/" + user.uid, { name: profile.name, email: emailKey(), year: profile.year, term: profile.term, photo: profile.photo || "" })
     .catch(() => {});
 }
 
@@ -62,37 +63,13 @@ function row(n, head, sub, onclick) {
   return c;
 }
 
-let examsRequest = 0;
-async function renderExams(box) {
-  const request = ++examsRequest;
-  box.replaceChildren(heading("الامتحانات", ""), el("p", "mute center", "جارٍ التحميل..."));
-  let exams;
-  try {
-    exams = await db.list(examsPath(profile.year, profile.term));
-  } catch {
-    if (request !== examsRequest) return;
-    box.replaceChildren(heading("الامتحانات", ""), emptyBox("تعذر تحميل الامتحانات", "تأكد من الإنترنت ثم حاول مرة أخرى"),
-      button("solid wide", "إعادة المحاولة", () => renderExams(box)));
-    return;
-  }
-  if (request !== examsRequest) return;
-  exams = exams.filter((e) => e.published !== false).sort((a, b) => b.created - a.created);
-  box.replaceChildren(heading("الامتحانات", exams.length ? exams.length + " امتحان" : ""));
-  if (!exams.length) return box.append(emptyBox("لا توجد امتحانات بعد", `الفرقة ${YEARS[profile.year]} · الترم ${TERMS[profile.term]}`));
-  exams.forEach((exam, i) => {
-    const best = store.get(`score:${user.uid}:${exam.id}`);
-    const sub = exam.questions.length + " سؤال" + (exam.minutes ? ` · ${exam.minutes} دقيقة` : "") + (best === null ? "" : ` · أفضل نتيجة ${best}%`);
-    box.append(row(i, exam.title, sub, () => takeExam(exam, box)));
-  });
-}
-
 const TYPES = { mcq: "اختيار من متعدد", tf: "صح وخطأ", essay: "مقالي" };
 const typeOf = (q) => q.type || "mcq";
 const pointsOf = (q) => q.points || 1;
 const shuffled = (list) => list.map((v) => [Math.random(), v]).sort((a, b) => a[0] - b[0]).map((v) => v[1]);
 
 /* ===== حل الامتحان ===== */
-function takeExam(exam, box, preview = false) {
+function takeExam(exam, section, preview = false) {
   const questions = exam.shuffle ? shuffled(exam.questions) : exam.questions;
   const answers = [];
   let index = 0, done = false, clock = null;
@@ -160,14 +137,17 @@ function takeExam(exam, box, preview = false) {
       const key = `score:${user.uid}:${exam.id}`;
       const best = Math.max(percent, store.get(key) || 0);
       store.set(key, best);
-      db.set(`results/${user.uid}_${exam.id}`, { uid: user.uid, email: emailKey(), name: profile.name, examId: exam.id,
-        title: exam.title, year: profile.year, term: profile.term, percent, best, at: Date.now() }).catch(() => {});
+      const record = { uid: user.uid, email: emailKey(), name: profile.name, examId: exam.id, section: section || "exams",
+        title: exam.title, year: profile.year, term: profile.term, percent, best, at: Date.now() };
+      store.set(`results:${user.uid}`, { ...(store.get(`results:${user.uid}`) || {}), [exam.id]: record });
+      db.set(`results/${user.uid}_${exam.id}`, record).catch(() => {});
+      db.set(`users/${user.uid}/results/${exam.id}`, record).catch(() => {});
     }
     $("#sheetBody").replaceChildren(el("p", "kicker", "نتيجتك"), el("h1", "", percent === null ? "تم التسليم" : percent + "%"),
       el("p", "mute", (total ? `${got} من ${total} درجة` : "") + (essays ? " · المقالي تقارنه بالإجابة النموذجية" : "")),
       ...review, button("solid wide", "إغلاق", closeSheet));
     $("#sheet").scrollTop = 0;
-    if (box) renderExams(box);
+    if (section) renderSection(section, true);
   };
 
   openSheet();
@@ -177,7 +157,7 @@ function takeExam(exam, box, preview = false) {
 
 /* ===== لوحة المطور ===== */
 let devTab = 0, devLevel = null, devRequest = 0, dirty = false;
-const DEV_TABS = ["نظرة عامة", "الحسابات", "النتائج", "الامتحانات"];
+const DEV_TABS = ["نظرة عامة", "الحسابات", "النتائج", "الاختبارات"];
 const levelName = (l) => `الفرقة ${YEARS[l.year]} · الترم ${TERMS[l.term]}`;
 const LEVELS = YEARS.flatMap((_, year) => TERMS.map((_, term) => ({ year, term })));
 
@@ -214,8 +194,9 @@ async function devHome(body) {
   body.append(el("p", "mute center", "جارٍ جمع الإحصائيات..."));
   try {
     const [users, blocked, results, ...perLevel] = await Promise.all([db.list("users"), db.list("blocked"), db.list("results"),
-      ...LEVELS.map((l) => db.list(examsPath(l.year, l.term)))]);
+      ...LEVELS.map((l) => db.list(examsPath(l.year, l.term, "exams")))]);
     if (request !== devRequest) return;
+    perLevel.forEach((list, i) => (perLevel[i] = list.filter((e) => e.questions)));
     const exams = perLevel.flat();
     const grid = el("div", "stats");
     grid.append(stat(users.length, "طالب مسجل", true), stat(exams.length, "امتحان"),
@@ -229,6 +210,7 @@ async function devHome(body) {
       const track = el("span", "track"), fill = el("i");
       fill.style.width = (perLevel[i].length / max) * 100 + "%";
       track.append(fill);
+      line.onclick = () => { devLevel = { ...l }; devSection = "exams"; devTab = 3; drawDev(); };
       line.append(el("span", "", levelName(l)), track, el("b", "", String(perLevel[i].length)));
       bars.append(line);
     });
@@ -259,10 +241,13 @@ async function devExams(body) {
   const search = el("input", "input");
   search.placeholder = "🔍 ابحث في الامتحانات";
   const list = el("div", "grid");
-  body.append(levelPicker(drawDev), button("solid wide", "＋ امتحان جديد", () => examForm()), search, list);
+  const kinds = el("div", "switch");
+  [["exams", "الامتحانات السابقة"], ["questions", "الأسئلة التدريبية"]].forEach(([key, name]) =>
+    kinds.append(button(devSection === key ? "on" : "", name, () => { devSection = key; drawDev(); })));
+  body.append(kinds, levelPicker(drawDev), button("solid wide", "＋ اختبار جديد", () => examForm()), search, list);
   let exams;
   try {
-    exams = (await db.list(path)).sort((a, b) => b.created - a.created);
+    exams = (await db.list(path)).filter((e) => e.questions).sort((a, b) => b.created - a.created);
   } catch (e) {
     return list.append(emptyBox("تعذر التحميل", e.message || "تأكد من إعداد Firestore"));
   }
@@ -353,10 +338,16 @@ function examForm(exam) {
   const [mixLine, mix] = toggle("ترتيب عشوائي للأسئلة", !!source?.shuffle);
   const [liveLine, live] = toggle("ظاهر للطلاب", source ? source.published !== false : true);
   const summary = el("p", "summary");
+  const isPast = devSection === "exams";
+  const kind = el("select", "input");
+  kind.append(new Option("امتحان ميد تيرم", "mid"), new Option("امتحان فاينل", "final"));
+  kind.value = source?.kind || "final";
+  const examYear = field("input", { placeholder: "سنة الامتحان مثل 2025 (اختياري)", value: source?.examYear || "", maxLength: 20 });
   const list = el("div");
 
   const data = () => ({ title: title.value.trim(), minutes: Math.max(0, Math.round(+minutes.value || 0)), shuffle: mix.checked,
-    published: live.checked, questions, created: exam?.created || Date.now() });
+    published: live.checked, questions, created: exam?.created || Date.now(),
+    ...(isPast ? { kind: kind.value, examYear: examYear.value.trim() } : {}) });
   const changed = () => {
     dirty = true;
     store.set(draftKey, data());
@@ -457,10 +448,10 @@ function examForm(exam) {
   });
   const bar = el("div", "savebar");
   bar.append(save, button("wide ghost", "إلغاء", () => { if (leaveEditor()) { store.set(draftKey, null); drawDev(); } }));
-  [title, minutes].forEach((n) => (n.oninput = changed));
-  [mix, live].forEach((n) => (n.onchange = changed));
+  [title, minutes, examYear].forEach((n) => (n.oninput = changed));
+  [mix, live, kind].forEach((n) => (n.onchange = changed));
   const settings = el("div", "panel");
-  settings.append(el("h3", "", exam ? "تعديل الامتحان" : "امتحان جديد"), title, minutes, mixLine, liveLine);
+  settings.append(el("h3", "", (exam ? "تعديل · " : "جديد · ") + (isPast ? "امتحان سابق" : "أسئلة تدريبية")), title, ...(isPast ? [kind, examYear] : []), minutes, mixLine, liveLine);
   body.replaceChildren(summary, settings, list, add, bulk, bar);
   draw();
   dirty = false;
@@ -524,7 +515,9 @@ async function devUsers(body) {
           drawDev();
         } catch { toast("تعذر الحذف"); }
       });
-      card.append(el("div", "badge", u.name.trim()[0] || "؟"), info, remove,
+      const face = el("div", "badge", u.name.trim()[0] || "؟");
+      if (u.photo?.startsWith("data:image/")) { face.textContent = ""; face.style.background = `center/cover url("${u.photo}")`; }
+      card.append(face, info, remove,
         button("chip" + (off ? " on" : ""), off ? "إلغاء الحظر" : "حظر", () => {
           if (confirm((off ? "إلغاء حظر " : "حظر ") + u.email + "؟")) setBlocked(u.email, !off);
         }));

@@ -21,6 +21,7 @@ jobs:
         run: |
           mkdir -p www/vendor
           cp node_modules/pdfjs-dist/build/pdf.min.js node_modules/pdfjs-dist/build/pdf.worker.min.js www/vendor/
+          cp -r node_modules/pdfjs-dist/cmaps node_modules/pdfjs-dist/standard_fonts www/vendor/
       - name: Fonts
         run: |
           mkdir -p www/fonts
@@ -37,12 +38,11 @@ jobs:
           npx cap add android
           cp app-assets/google-services.json android/app/
           sed -i 's/^ext {/ext {\n    rgcfaIncludeGoogle = true/' android/variables.gradle
-          sed -i 's/versionCode 1$/versionCode 5/; s/versionName "1.0"/versionName "5.0"/' android/app/build.gradle
+          sed -i 's/versionCode 1$/versionCode 6/; s/versionName "1.0"/versionName "6.0"/' android/app/build.gradle
           sed -i 's|<uses-permission android:name="android.permission.INTERNET" />|&\n    <uses-permission android:name="android.permission.VIBRATE" />|' android/app/src/main/AndroidManifest.xml
-          rm -rf android/app/src/main/res/mipmap-anydpi-v26
-          for d in android/app/src/main/res/mipmap-*; do
-            for n in ic_launcher ic_launcher_round ic_launcher_foreground; do cp icons/icon-192.png $d/$n.png; done
-          done
+          cp -r app-assets/res/. android/app/src/main/res/
+          # شاشة البداية بأيقونة التطبيق بدل شعار Capacitor
+          for f in android/app/src/main/res/drawable*/splash.png; do cp app-assets/splash.png "$f"; done
           npx cap sync android
       - run: cd android && ./gradlew assembleRelease --no-daemon
       - run: |

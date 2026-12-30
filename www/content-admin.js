@@ -1,9 +1,115 @@
-// محتوى الخانات (Firestore)، زر الإضافة للمشرف، شاشة الاختيار، وقارئ PDF
+// محتوى الخانات، القائمة الجانبية، نتائجي، الملف الشخصي، وقارئ PDF
 const CHUNK = 700000, MAX_MB = 10;
 const levelPath = (section, l) => `levels/y${l.year + 1}-t${l.term + 1}/${section}`;
-const fileCache = new Map();
-const requests = {};
+const listCache = new Map(), memoryFiles = new Map(), requests = {};
+const isQuiz = (section) => section === "exams" || section === "questions";
+const KINDS = { mid: "ميد تيرم", final: "فاينل" };
 
+/* ===== الملف الشخصي ===== */
+function paintAvatar(node) {
+  const photo = profile.photo?.startsWith("data:image/") ? profile.photo : "";
+  node.textContent = photo ? "" : profile.name.trim()[0];
+  node.style.backgroundImage = photo ? `url("${photo}")` : "";
+}
+function shrinkImage(file) {
+  return new Promise((resolve, reject) => {
+    const image = new Image(), url = URL.createObjectURL(file);
+    image.onload = () => {
+      const side = Math.min(image.width, image.height), canvas = el("canvas");
+      canvas.width = canvas.height = 192;
+      canvas.getContext("2d").drawImage(image, (image.width - side) / 2, (image.height - side) / 2, side, side, 0, 0, 192, 192);
+      URL.revokeObjectURL(url);
+      resolve(canvas.toDataURL("image/jpeg", 0.8));
+    };
+    image.onerror = reject;
+    image.src = url;
+  });
+}
+function openProfile() {
+  const face = el("label", "face"), input = el("input");
+  Object.assign(input, { type: "file", accept: "image/*", hidden: true });
+  const picture = el("span", "face-img");
+  paintAvatar(picture);
+  face.append(picture, el("small", "", "تغيير الصورة"), input);
+  let photo = profile.photo || "";
+  input.onchange = async () => {
+    try {
+      photo = await shrinkImage(input.files[0]);
+      picture.textContent = "";
+      picture.style.backgroundImage = `url("${photo}")`;
+    } catch { toast("تعذر قراءة الصورة"); }
+  };
+  const form = el("form");
+  buildProfile(form, profile, "حفظ", () => {
+    profile.photo = photo;
+    store.set("profile:" + user.uid, profile);
+    header(); syncUser(); closeSheet(); toast("تم الحفظ");
+  });
+  openSheet(el("h2", "", "الملف الشخصي"), face, form);
+}
+$("#avatar").onclick = openProfile;
+
+/* ===== القائمة الجانبية ===== */
+function openDrawer() {
+  const head = el("div", "drawer-head"), face = el("span", "face-img");
+  paintAvatar(face);
+  head.append(face, el("strong", "", profile.name), el("small", "", `الفرقة ${YEARS[profile.year]} · الترم ${TERMS[profile.term]}`));
+  const item = (icon, text, run) => {
+    const b = button("drawer-item", "", run);
+    b.append(el("span", "", icon), el("b", "", text));
+    return b;
+  };
+  $("#drawer").replaceChildren(head,
+    item("🏆", "النتائج", openResults),
+    item("👤", "الملف الشخصي", openProfile),
+    ...(isAdmin ? [item("⚙️", "لوحة المشرف", () => { closeSheet(); showChoose(); })] : []),
+    item("⎋", "تسجيل الخروج", logout));
+  $("#shade").hidden = false;
+  $("#drawer").classList.add("open");
+  pushLayer();
+}
+$("#settings").onclick = openDrawer;
+
+async function logout() {
+  closeSheet();
+  if (native) await firebase("signOut").catch(() => {});
+  user = profile = null;
+  sessionUid = null;
+  isAdmin = false;
+  listCache.clear();
+  $("#chat").replaceChildren();
+  updateFab();
+  show("login");
+  $("#note").textContent = "";
+}
+
+async function openResults() {
+  const body = el("div");
+  openSheet(el("h2", "", "نتائجي"), body);
+  const draw = (records) => {
+    const list = Object.values(records).sort((a, b) => b.at - a.at);
+    if (!list.length) return body.replaceChildren(emptyBox("لا توجد نتائج بعد", "حل امتحاناً أو أسئلة تدريبية لتظهر هنا"));
+    const average = Math.round(list.reduce((n, r) => n + r.best, 0) / list.length);
+    const summary = el("div", "stats");
+    summary.append(stat(list.length, "اختبار"), stat(average + "%", "متوسط أفضل نتيجة", true));
+    body.replaceChildren(summary, ...list.map((r) => {
+      const card = el("div", "card"), info = el("div", "grow"), track = el("div", "progress"), fill = el("i");
+      fill.style.width = r.best + "%";
+      track.append(fill);
+      info.append(el("h3", "", r.title), el("p", "mute", `${r.section === "questions" ? "تدريبي" : "امتحان"} · آخر ${r.percent}% · أفضل ${r.best}%`), track);
+      card.append(info);
+      return card;
+    }));
+  };
+  const local = store.get(`results:${user.uid}`) || {};
+  draw(local);
+  try {
+    const cloud = await db.list(`users/${user.uid}/results`);
+    if (cloud.length) draw({ ...local, ...Object.fromEntries(cloud.map((r) => [r.examId, r])) });
+  } catch {}
+}
+
+/* ===== شاشة المشرف ===== */
 function showChoose() {
   const card = (cls, icon, head, sub, run) => {
     const c = button("choice-card " + cls, "", run);
@@ -15,61 +121,103 @@ function showChoose() {
     card("", "＋", "إضافة المحتوى", "كتب ومذكرات وامتحانات وأسئلة من داخل الخانات", () => { show("main"); render(); go(0); }));
   show("choose");
 }
+function updateFab() { $("#fab").hidden = !isAdmin || !SECTION_OF[tab]; }
 
-function updateFab() {
-  $("#fab").hidden = !isAdmin || !SECTION_OF[tab];
-}
-
-async function renderSection(section) {
-  if (section === "exams") return renderExams(page("exams"));
-  if (!section) return;
-  const [head, word] = SECTIONS[section];
+/* ===== الخانات ===== */
+// يعرض المحفوظ فوراً ثم يحدّثه في الخلفية دون وميض
+async function renderSection(section, force = false) {
+  if (!section || !profile) return;
   const box = page(section === "questions" ? "qa" : section);
-  const request = (requests[section] = (requests[section] || 0) + 1);
   const level = { year: profile.year, term: profile.term };
-  let items;
+  const path = levelPath(section, level);
+  const request = (requests[section] = (requests[section] || 0) + 1);
+  const cached = listCache.get(path);
+  if (cached) drawSection(box, section, level, cached, force);
+  else box.replaceChildren(heading(SECTIONS[section][0], ""), el("div", "skeleton"), el("div", "skeleton"));
+  if (!cached) box.dataset.sign = "";
   try {
-    items = await db.list(levelPath(section, level));
+    const items = (await db.list(path)).sort((a, b) => b.created - a.created);
+    listCache.set(path, items);
+    if (request === requests[section]) drawSection(box, section, level, items);
   } catch {
-    if (request === requests[section]) box.replaceChildren(heading(head, ""), emptyBox("تعذر التحميل", "تأكد من الإنترنت ثم افتح الخانة مرة أخرى"));
-    return;
+    if (request === requests[section] && !cached)
+      box.replaceChildren(heading(SECTIONS[section][0], ""), emptyBox("تعذر التحميل", "تأكد من الإنترنت ثم افتح الخانة مرة أخرى"));
   }
-  if (request !== requests[section]) return;
-  items = items.filter((i) => i.ready !== false).sort((a, b) => b.created - a.created);
-  box.replaceChildren(heading(head, items.length ? items.length + " عنصر" : ""));
-  if (!items.length) return box.append(emptyBox(`لا توجد ${word} بعد`, `الفرقة ${YEARS[level.year]} · الترم ${TERMS[level.term]}`));
-  const open = (item) => openItem(section, level, item);
-  if (section !== "books") return items.forEach((item, i) => box.append(row(i, item.title, item.answer ? "سؤال وإجابة" : "PDF", () => open(item))));
-  const shelf = el("div", "books");
-  items.forEach((item, i) => {
-    const b = button("book", "", () => open(item));
-    b.style.setProperty("--n", i);
-    const cover = el("div", "cover");
-    cover.append(el("span", "small", "قانوني"), el("h3", "", item.title), el("span", "small", "PDF"));
-    b.append(cover);
-    shelf.append(b);
-  });
-  box.append(shelf);
 }
 
-async function loadFile(path, item) {
-  if (fileCache.has(path)) return fileCache.get(path);
-  const parts = [];
-  for (let i = 0; i < item.chunks; i++) {
-    toast(`جارٍ التحميل ${Math.round((i / item.chunks) * 100)}%`);
-    const chunk = await db.get(`${path}/chunks/${i}`);
-    if (!chunk) throw new Error("ملف ناقص");
-    parts.push(chunk.data);
+function drawSection(box, section, level, all, force) {
+  const [head, word, note] = SECTIONS[section];
+  const items = all.filter((i) => i.published !== false && (i.questions || i.chunks || i.answer));
+  const sign = JSON.stringify([section, level, isAdmin, items.map((i) => [i.id, i.title, i.questions?.length, i.kind, i.examYear])]);
+  if (!force && box.dataset.sign === sign) return;
+  box.dataset.sign = sign;
+  box.replaceChildren(heading(head, items.length ? items.length + " عنصر" : ""), el("p", "mute", note));
+  if (!items.length) return box.append(emptyBox(`لا توجد ${word} بعد`, `الفرقة ${YEARS[level.year]} · الترم ${TERMS[level.term]}`));
+  const list = el("div", section === "books" ? "books" : "grid");
+  const add = (shown) => list.replaceChildren(...shown.map((item, i) => {
+    const open = () => (item.questions ? takeExam(item, section) : openItem(section, level, item));
+    if (section === "books") {
+      const b = button("book", "", open), cover = el("div", "cover");
+      cover.append(el("span", "small", "وزارة"), el("h3", "", item.title), el("span", "small", store.get("saved:" + item.id) ? "✓ محفوظ" : "PDF"));
+      b.append(cover);
+      return b;
+    }
+    let sub = store.get("saved:" + item.id) ? "PDF · ✓ محفوظ" : item.answer ? "سؤال وإجابة" : "PDF";
+    if (item.questions) {
+      const best = store.get(`score:${user.uid}:${item.id}`);
+      sub = [KINDS[item.kind], item.examYear, `${item.questions.length} سؤال`, item.minutes && `${item.minutes} دقيقة`, best !== null && `أفضل ${best}%`].filter(Boolean).join(" · ");
+    }
+    return row(i, item.title, sub, open);
+  }));
+  if (section === "exams") {
+    const filter = el("div", "switch");
+    [["", "الكل"], ["mid", "ميد تيرم"], ["final", "فاينل"]].forEach(([key, name], i) => filter.append(button(i ? "" : "on", name, (e) => {
+      [...filter.children].forEach((c) => c.classList.toggle("on", c === e.currentTarget));
+      add(items.filter((x) => !key || x.kind === key));
+    })));
+    box.append(filter);
   }
+  add(items);
+  box.append(list);
+}
+
+/* ===== الملفات ===== */
+const fsCall = (method, options) => window.Capacitor.nativePromise("Filesystem", method, options);
+async function savedData(item) {
+  if (!native) return memoryFiles.get(item.id) || null;
+  try { return (await fsCall("readFile", { path: `files/${item.id}.pdf`, directory: "DATA" })).data; } catch { return null; }
+}
+async function loadFile(path, item, progress) {
+  const local = await savedData(item);
+  if (local) return local;
+  const parts = new Array(item.chunks);
+  let next = 0, done = 0;
+  const worker = async () => {
+    while (next < item.chunks) {
+      const i = next++;
+      const chunk = await db.get(`${path}/chunks/${i}`);
+      if (!chunk) throw new Error("ملف ناقص");
+      parts[i] = chunk.data;
+      progress(Math.round((++done / item.chunks) * 100));
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
   const data = parts.join("");
-  fileCache.set(path, data);
+  if (native) await fsCall("writeFile", { path: `files/${item.id}.pdf`, data, directory: "DATA", recursive: true });
+  else memoryFiles.set(item.id, data);
+  store.set("saved:" + item.id, true);
   return data;
 }
 const toBytes = (data) => Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
-
+async function deleteSaved(item) {
+  memoryFiles.delete(item.id);
+  store.set("saved:" + item.id, false);
+  if (native) await fsCall("deleteFile", { path: `files/${item.id}.pdf`, directory: "DATA" }).catch(() => {});
+}
 async function removeItem(path, item) {
   for (let i = 0; i < (item.chunks || 0); i++) await db.del(`${path}/chunks/${i}`);
   await db.del(path);
+  await deleteSaved(item);
 }
 
 function openItem(section, level, item) {
@@ -77,63 +225,147 @@ function openItem(section, level, item) {
   const nodes = [el("h2", "", item.title)];
   if (item.answer) nodes.push(el("p", "answer", item.answer));
   else {
-    const run = (action) => async () => {
-      try { await action(await loadFile(path, item)); } catch (e) { toast("تعذر فتح الملف: " + (e.message || "")); }
+    const status = el("p", "mute"), bar = el("div", "progress"), fill = el("i");
+    bar.append(fill);
+    bar.hidden = true;
+    const info = () => (status.textContent = `PDF · ${(item.size / 1048576).toFixed(1)} ميجا${store.get("saved:" + item.id) ? " · ✓ محفوظ داخل التطبيق" : ""}`);
+    info();
+    let busy = false;
+    const run = (then) => async () => {
+      if (busy) return;
+      busy = true;
+      bar.hidden = false;
+      try {
+        const data = await loadFile(path, item, (p) => { fill.style.width = p + "%"; status.textContent = `جارٍ التنزيل ${p}%`; });
+        info();
+        await then(data);
+      } catch (e) {
+        status.textContent = "تعذر التنزيل: " + (e.message || "تأكد من الإنترنت");
+      }
+      bar.hidden = true;
+      busy = false;
     };
-    nodes.push(el("p", "mute", `PDF · ${(item.size / 1048576).toFixed(1)} ميجا`),
-      button("solid wide", "قراءة", run((data) => readPdf(item.title, data))),
-      button("wide ghost", "تنزيل / فتح بتطبيق آخر", run((data) => saveFile(item.title, data))));
+    const refresh = () => renderSection(section, true);
+    nodes.push(status, bar,
+      button("solid wide", "📖 قراءة", run((data) => { refresh(); return readPdf(item, data); })),
+      button("wide ghost", "⬇ تنزيل داخل التطبيق", run(() => { refresh(); toast("تم التنزيل · يمكنك قراءته بدون إنترنت"); })),
+      button("wide ghost", "إزالة التنزيل من الجهاز", async () => { await deleteSaved(item); info(); refresh(); toast("أزيل من الجهاز"); }));
   }
-  if (isAdmin) nodes.push(button("wide ghost", "🗑 حذف (مشرف)", async () => {
-    if (!confirm(`حذف "${item.title}"؟`)) return;
+  if (isAdmin) nodes.push(button("wide ghost", "🗑 حذف للجميع (مشرف)", async () => {
+    if (!confirm(`حذف "${item.title}" لجميع الطلاب؟`)) return;
     try { await removeItem(path, item); closeSheet(); toast("تم الحذف"); renderSection(section); } catch { toast("تعذر الحذف"); }
   }));
   openSheet(...nodes);
 }
 
-async function saveFile(title, data) {
-  const name = title.replace(/[\\/:*?"<>|]/g, " ") + ".pdf";
-  if (!native) {
-    const a = el("a");
-    a.href = URL.createObjectURL(new Blob([toBytes(data)], { type: "application/pdf" }));
-    a.download = name;
-    return a.click();
-  }
-  const { uri } = await window.Capacitor.nativePromise("Filesystem", "writeFile", { path: name, data, directory: "CACHE" });
-  await window.Capacitor.nativePromise("Share", "share", { title: name, files: [uri] });
+/* ===== قارئ PDF ===== */
+let viewerCleanup = null, viewerTicket = 0;
+function closeViewer() {
+  viewerTicket++;
+  viewerCleanup?.();
+  viewerCleanup = null;
+  $("#viewer").hidden = true;
+  $("#viewer").replaceChildren();
 }
 
-async function readPdf(title, data) {
+async function readPdf(item, data) {
   const lib = window.pdfjsLib;
   if (!lib) return toast("القارئ يعمل داخل التطبيق المثبت");
+  const ticket = ++viewerTicket;
   lib.GlobalWorkerOptions.workerSrc = "vendor/pdf.worker.min.js";
-  const pdf = await lib.getDocument({ data: toBytes(data) }).promise;
-  const view = $("#viewer"), canvas = el("canvas"), stage = el("div", "stage"), count = el("span");
-  let number = 1, busy = false;
-  const draw = async () => {
-    if (busy) return;
-    busy = true;
-    const p = await pdf.getPage(number);
-    const width = Math.min(stage.clientWidth || innerWidth, 900) * Math.min(devicePixelRatio || 1, 2);
-    const viewport = p.getViewport({ scale: width / p.getViewport({ scale: 1 }).width });
-    canvas.width = viewport.width;
-    canvas.height = viewport.height;
-    await p.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
-    count.textContent = `${number} / ${pdf.numPages}`;
-    stage.scrollTop = 0;
-    busy = false;
+  const task = lib.getDocument({ data: toBytes(data), cMapUrl: "vendor/cmaps/", cMapPacked: true, standardFontDataUrl: "vendor/standard_fonts/" });
+  const pdf = await task.promise;
+  const first = (await pdf.getPage(1)).getViewport({ scale: 1 });
+  if (ticket !== viewerTicket) return task.destroy();
+
+  const view = $("#viewer"), stage = el("div", "stage"), count = el("span", "count");
+  // اتجاه الرسم يجب أن يكون من اليسار: وراثة RTL من الصفحة تُداخل الحروف
+  stage.dir = "ltr";
+  const pages = [], running = new Map();
+  let zoom = 1, current = 1;
+
+  const release = (box) => {
+    running.get(box)?.cancel();
+    running.delete(box);
+    const canvas = box.firstChild;
+    if (canvas) { canvas.width = canvas.height = 0; canvas.remove(); }
+    box.dataset.done = "";
   };
-  const turn = (d) => { if (!busy && number + d >= 1 && number + d <= pdf.numPages) { number += d; draw(); } };
-  const bar = el("div", "vbar"), top = el("div", "vbar");
-  top.append(el("strong", "", title), button("chip", "إغلاق", () => { view.hidden = true; view.replaceChildren(); pdf.destroy(); }));
-  bar.append(button("chip", "التالي", () => turn(1)), count, button("chip", "السابق", () => turn(-1)));
-  stage.append(canvas);
-  view.replaceChildren(top, stage, bar);
+  const paint = async (box) => {
+    if (box.dataset.done) return;
+    box.dataset.done = "1";
+    try {
+      const p = await pdf.getPage(+box.dataset.n);
+      if (!box.dataset.done) return;
+      const base = p.getViewport({ scale: 1 });
+      const ratio = Math.min(window.devicePixelRatio || 1, 3);
+      const width = Math.min(box.clientWidth * ratio, 2400);
+      const viewport = p.getViewport({ scale: width / base.width });
+      const canvas = el("canvas");
+      canvas.dir = "ltr";
+      canvas.width = viewport.width;
+      canvas.height = viewport.height;
+      box.style.aspectRatio = `${base.width} / ${base.height}`;
+      box.replaceChildren(canvas);
+      const context = canvas.getContext("2d", { alpha: false });
+      context.direction = "ltr";
+      const job = p.render({ canvasContext: context, viewport });
+      running.set(box, job);
+      await job.promise;
+      running.delete(box);
+    } catch (e) {
+      if (e?.name !== "RenderingCancelledException") box.dataset.done = "";
+    }
+  };
+  for (let n = 1; n <= pdf.numPages; n++) {
+    const box = el("div", "sheetpage");
+    box.dataset.n = n;
+    box.style.aspectRatio = `${first.width} / ${first.height}`;
+    pages.push(box);
+  }
+  stage.append(...pages);
+  // تُرسم الصفحات القريبة فقط وتُفرَّغ البعيدة لتوفير الذاكرة
+  const near = new IntersectionObserver((entries) => entries.forEach((e) => (e.isIntersecting ? paint(e.target) : release(e.target))), { root: stage, rootMargin: "120% 0px" });
+
+  const slider = el("input");
+  Object.assign(slider, { type: "range", min: 1, max: pdf.numPages, value: 1 });
+  slider.setAttribute("aria-label", "رقم الصفحة");
+  const mark = () => {
+    const middle = stage.scrollTop + stage.clientHeight / 3;
+    let n = 1;
+    for (const box of pages) { if (box.offsetTop <= middle) n = +box.dataset.n; else break; }
+    current = n;
+    slider.value = n;
+    count.textContent = `${n} / ${pdf.numPages}`;
+    store.set("page:" + item.id, n);
+  };
+  const jump = (n) => { stage.scrollTop = pages[n - 1].offsetTop - 8; mark(); };
+  let frame = 0;
+  stage.onscroll = () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; mark(); }); };
+  slider.oninput = () => jump(+slider.value);
+  const setZoom = (value) => {
+    const keep = current;
+    zoom = Math.min(3, Math.max(1, value));
+    pages.forEach((box) => { release(box); box.style.width = zoom * 100 + "%"; near.unobserve(box); });
+    jump(keep);
+    pages.forEach((box) => near.observe(box));
+  };
+  const top = el("div", "vbar"), bottom = el("div", "vbar");
+  const tools = el("div", "vtools");
+  tools.append(button("chip", "🌙", () => stage.classList.toggle("night")), button("chip", "−", () => setZoom(zoom - 0.5)),
+    button("chip", "＋", () => setZoom(zoom + 0.5)), button("chip", "✕", closeSheet));
+  top.append(el("strong", "", item.title), tools);
+  bottom.append(slider, count);
+  view.replaceChildren(top, stage, bottom);
   view.hidden = false;
   hideSheet();
-  draw();
+  pushLayer();
+  viewerCleanup = () => { near.disconnect(); running.forEach((j) => j.cancel()); task.destroy(); };
+  pages.forEach((box) => near.observe(box));
+  jump(Math.min(store.get("page:" + item.id) || 1, pdf.numPages));
 }
 
+/* ===== إضافة المحتوى (مشرف) ===== */
 const readBase64 = (file) => new Promise((resolve, reject) => {
   const reader = new FileReader();
   reader.onload = () => resolve(reader.result.split(",")[1]);
@@ -144,10 +376,12 @@ const readBase64 = (file) => new Promise((resolve, reject) => {
 function addForm(section) {
   const level = { year: profile.year, term: profile.term };
   const form = el("form");
-  const title = el("input", "input"), answer = el("textarea", "input"), file = el("input", "input");
-  Object.assign(title, { placeholder: section === "questions" ? "نص السؤال أو عنوان الملف" : "العنوان", maxLength: 150 });
-  Object.assign(answer, { placeholder: "الإجابة (اتركها فارغة لو سترفع ملفاً)", rows: 4 });
+  const title = el("input", "input"), file = el("input", "input"), kind = el("select", "input"), examYear = el("input", "input");
+  Object.assign(title, { placeholder: "العنوان", maxLength: 150 });
   Object.assign(file, { type: "file", accept: "application/pdf" });
+  kind.append(new Option("امتحان ميد تيرم", "mid"), new Option("امتحان فاينل", "final"));
+  kind.value = "final";
+  Object.assign(examYear, { placeholder: "سنة الامتحان (اختياري)", maxLength: 20 });
   file.onchange = () => { if (!title.value && file.files[0]) title.value = file.files[0].name.replace(/\.pdf$/i, ""); };
   const pickers = el("div");
   const drawPickers = () => pickers.replaceChildren(...[["year", YEARS, "الفرقة"], ["term", TERMS, "الترم"]].map(([key, names, label]) => {
@@ -156,29 +390,26 @@ function addForm(section) {
     return seg;
   }));
   drawPickers();
-  const save = el("button", "solid wide", "نشر");
-  form.append(pickers, file, title, ...(section === "questions" ? [answer] : []), save);
+  const save = el("button", "solid wide", "رفع ونشر");
+  form.append(pickers, file, title, ...(section === "exams" ? [kind, examYear] : []), save);
   form.onsubmit = async (event) => {
     event.preventDefault();
-    const picked = file.files[0], name = title.value.trim(), text = section === "questions" ? answer.value.trim() : "";
+    const picked = file.files[0], name = title.value.trim();
+    if (!picked) return toast("اختر ملف PDF");
     if (!name) return toast("اكتب العنوان");
-    if (!picked && !text) return toast("اختر ملف PDF");
-    if (picked && picked.size > MAX_MB * 1048576) return toast(`الحد الأقصى ${MAX_MB} ميجا للملف`);
+    if (picked.size > MAX_MB * 1048576) return toast(`الحد الأقصى ${MAX_MB} ميجا للملف`);
     save.disabled = true;
     const path = `${levelPath(section, level)}/f${Date.now()}`;
     let uploaded = 0;
     try {
-      const item = { title: name, created: Date.now(), ready: true };
-      if (picked) {
-        const data = await readBase64(picked);
-        item.chunks = Math.ceil(data.length / CHUNK);
-        item.size = picked.size;
-        for (let i = 0; i < item.chunks; i++) {
-          save.textContent = `جارٍ الرفع ${Math.round((i / item.chunks) * 100)}%`;
-          await db.set(`${path}/chunks/${i}`, { data: data.slice(i * CHUNK, (i + 1) * CHUNK) });
-          uploaded++;
-        }
-      } else item.answer = text;
+      const data = await readBase64(picked);
+      const item = { title: name, created: Date.now(), size: picked.size, chunks: Math.ceil(data.length / CHUNK),
+        ...(section === "exams" ? { kind: kind.value, examYear: examYear.value.trim() } : {}) };
+      for (let i = 0; i < item.chunks; i++) {
+        save.textContent = `جارٍ الرفع ${Math.round((i / item.chunks) * 100)}%`;
+        await db.set(`${path}/chunks/${i}`, { data: data.slice(i * CHUNK, (i + 1) * CHUNK) });
+        uploaded++;
+      }
       await db.set(path, item);
       closeSheet();
       toast("تم النشر");
@@ -186,7 +417,7 @@ function addForm(section) {
     } catch (e) {
       for (let i = 0; i < uploaded; i++) db.del(`${path}/chunks/${i}`).catch(() => {});
       save.disabled = false;
-      save.textContent = "نشر";
+      save.textContent = "رفع ونشر";
       toast("تعذر الرفع: " + (e.message || ""));
     }
   };
@@ -195,9 +426,14 @@ function addForm(section) {
 
 $("#fab").onclick = () => {
   const section = SECTION_OF[tab];
-  if (section !== "exams") return addForm(section);
-  devLevel = { year: profile.year, term: profile.term };
-  devTab = 3;
-  openDev();
-  examForm();
+  if (!isQuiz(section)) return addForm(section);
+  const quiz = () => {
+    closeSheet();
+    devSection = section;
+    devLevel = { year: profile.year, term: profile.term };
+    devTab = 3;
+    openDev();
+    examForm();
+  };
+  openSheet(el("h2", "", "ماذا تضيف؟"), button("solid wide", "✎ اختبار تفاعلي", quiz), button("wide ghost", "📄 ملف PDF", () => addForm(section)));
 };

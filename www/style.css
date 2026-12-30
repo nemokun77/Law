@@ -142,3 +142,34 @@ button.card:active{transform:translateY(5px) rotateX(6deg);box-shadow:0 1px 0 #d
 .page{transform:translateX(var(--from,40px)) rotateY(var(--turn,-14deg)) scale(.94)}
 .page.on{transform:none}
 .tilt{transform:perspective(700px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg))!important;transition:transform .12s!important}
+
+/* ===== الشريط العلوي ===== */
+header{position:relative;overflow:hidden;gap:12px;padding:12px;border:0;border-radius:28px;color:#fff;background:linear-gradient(145deg,#3a3a45,#121216 45%,#050507);box-shadow:inset 0 1px 0 #ffffff50,inset 0 -2px 0 #ffffff14,0 6px 0 #000,0 18px 30px #00000045}
+header:before{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(105deg,#0000 35%,#ffffff1f 48%,#0000 62%);animation:shine 6s ease-in-out infinite}
+@keyframes shine{0%,55%{transform:translateX(100%)}90%,100%{transform:translateX(-100%)}}
+#avatar{width:50px;height:50px;border-radius:50%;color:#08080a;font-size:1.15rem;background:radial-gradient(circle at 32% 25%,#fff,#d4d4dc 60%,#9b9ba6);outline:1.5px solid #ffffff70;outline-offset:3px;box-shadow:inset -4px -6px 10px #0003,0 6px 12px #0008}
+.who{padding-inline-start:4px}.who strong{font-size:1rem}
+.who small{display:flex;gap:6px;margin-top:5px;color:#fff}
+.who small span{padding:2px 9px;border-radius:99px;font-size:.62rem;background:#ffffff17;box-shadow:inset 0 0 0 1px #ffffff2e}
+header .icon{position:relative;border:0;border-radius:50%;color:#08080a;background:linear-gradient(160deg,#fff,#d9d9e0);box-shadow:inset 0 1px 0 #fff,0 4px 0 #77777f,0 8px 14px #0007}
+header .icon svg{transition:transform .6s var(--spring)}
+header .icon:active{transform:translateY(3px)}
+header .icon:active svg{transform:rotate(180deg)}
+
+/* ===== الشريط السفلي ===== */
+nav{height:80px;inset-inline:12px;padding:0 6px;border:0;border-radius:32px;background:linear-gradient(165deg,#34343e,#0e0e12 45%,#050507);box-shadow:inset 0 1px 0 #ffffff45,0 7px 0 #000,0 22px 34px #00000055}
+nav button{z-index:1;color:#9b9ba6}
+nav .on{color:#08080a}
+nav button:not(.core).on:after{display:none}
+nav button:not(.core).on svg{transform:translateY(-1px)}
+nav button:not(.core):active{transform:translateY(3px)}
+#pill{position:absolute;top:9px;bottom:9px;right:calc(6px + var(--tab,2) * (100% - 12px) / 5);width:calc((100% - 12px) / 5);border-radius:23px;background:linear-gradient(170deg,#fff,#dcdce3);box-shadow:inset 0 1px 0 #fff,0 4px 0 #85858f,0 8px 14px #0008;transition:right .5s var(--spring),opacity .25s,transform .4s var(--spring)}
+#pill.hide{opacity:0;transform:scale(.4)}
+nav .core{color:#9b9ba6}
+nav .core.on{color:#fff}
+nav .core svg{width:70px;height:70px;padding:18px;margin-top:-38px;color:#08080a;background:radial-gradient(circle at 32% 24%,#fff,#e6e6ec 55%,#a9a9b4);outline:7px solid #0b0b0f;box-shadow:inset -5px -8px 14px #0003,0 0 0 8px #ffffff2b,0 14px 24px #0008}
+nav .core.on svg{animation:glow 2.6s ease-in-out infinite}
+@keyframes glow{50%{transform:translateY(-4px);box-shadow:inset -5px -8px 14px #0003,0 0 0 11px #0000001a,0 20px 28px #0006}}
+nav .core em{transform:translateY(5px)}
+#composer{bottom:calc(114px + var(--bot))}
+.page{padding-bottom:200px}

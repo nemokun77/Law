@@ -93,7 +93,7 @@ function buildProfile(form, values, action, done) {
 
 function header() {
   $("#hello").textContent = "أهلاً، " + profile.name;
-  $("#level").textContent = `الفرقة ${YEARS[profile.year]} · الترم ${TERMS[profile.term]}`;
+  $("#level").replaceChildren(el("span", "", "الفرقة " + YEARS[profile.year]), el("span", "", "الترم " + TERMS[profile.term]));
   $("#avatar").textContent = profile.name.trim()[0];
 }
 function home() {
@@ -112,6 +112,8 @@ function go(next) {
   $$("nav button").forEach((b, i) => b.classList.toggle("on", i === next));
   $("#composer").classList.toggle("off", next !== 2);
   tab = next;
+  $("nav").style.setProperty("--tab", next);
+  $("#pill").classList.toggle("hide", next === 2);
 }
 $$("nav button").forEach((b) => (b.onclick = () => { buzz(); go(+b.dataset.tab); }));
 

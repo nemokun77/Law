@@ -371,40 +371,54 @@ button.xcard{width:100%;text-align:start}
 #sheet .stats+.mute{margin-top:16px}
 
 /* ===== المذكرة ===== */
-.doc{font-family:NoteBody,"Noto Sans Arabic",Arial,sans-serif;font-weight:500;line-height:1.95;text-align:right;overflow-wrap:anywhere;letter-spacing:0}
-.doc *{letter-spacing:0}
-.doc p{margin:0 0 .55em}.doc b,.doc strong{font-weight:800}
-.doc h1,.doc h2,.doc h3,.doc h4{line-height:1.7;font-weight:800;margin:.9em 0 .4em;scroll-margin-top:8px}
-.doc h1{font-size:1.4em;color:#1f55a5;text-align:center}
-.doc h2{font-size:1.18em;color:#1f6fc0;padding-bottom:.15em;border-bottom:2px solid #cfe0f5}
+.doc{font-family:NoteBody,"Noto Sans Arabic",Arial,sans-serif;font-weight:700;line-height:1.75;text-align:right;overflow-wrap:anywhere;letter-spacing:0;color:#0c0c0f}
+.doc *{letter-spacing:0;text-shadow:none}
+.doc p{margin:0 0 .35em;text-align:justify}.doc b,.doc strong{font-weight:800}
+.doc h1,.doc h2,.doc h3,.doc h4{line-height:1.6;font-weight:800;margin:.5em 0 .3em;text-decoration:underline;text-underline-offset:4px}
+.doc h1{font-size:1.3em;color:#1f55a5}
+.doc h2{font-size:1.14em;color:#2b78c5}
 .doc h3{font-size:1.06em;color:#1e8a4c}
-.doc h4{font-size:1.1em;color:#c10f18;text-align:center;background:#f1f1f4;border:1px solid #c9c9d1;border-right:5px solid #c10f18;border-radius:10px;padding:.45em .7em}
-.doc blockquote{margin:.7em 0;padding:.6em .9em;border-radius:12px;border-right:5px solid #888;background:#f4f4f6}
-.doc blockquote::before{display:block;font-size:.72em;font-weight:800;opacity:.75}
-.doc blockquote.def{border-color:#1f6fc0;background:#eef5fd}.doc blockquote.def::before{content:"📘 تعريف"}
-.doc blockquote.law{border-color:#7a5b16;background:#fbf5e6}.doc blockquote.law::before{content:"⚖ مادة قانونية"}
-.doc blockquote.exam{border-color:#c10f18;background:#fdeeee}.doc blockquote.exam::before{content:"⭐ مهم للامتحان"}
+.doc h4{font-size:1.15em;color:#d0121b;text-align:center;background:#dcdcdc;border:1.5px solid #333;padding:.25em .5em}
+.doc blockquote{margin:.6em 0;padding:.45em .7em;border:1.5px solid #333}
+.doc blockquote::before{display:block;font-size:.75em;font-weight:800}
+.doc blockquote.frame{border:1.5px solid #1f55a5}
+.doc blockquote.double{border:5px double #1f55a5}
+.doc blockquote.def{border:2px solid #2b78c5;background:#eef5fd}.doc blockquote.def::before{content:"📘 تعريف";color:#1f55a5}
+.doc blockquote.law{border:4px double #7a5b16;background:#fbf5e6}.doc blockquote.law::before{content:"⚖ مادة قانونية";color:#7a5b16}
+.doc blockquote.exam{border:2px solid #d0121b;background:#fdeeee}.doc blockquote.exam::before{content:"⭐ مهم للامتحان";color:#d0121b}
+.doc blockquote.note{border:2px dashed #6b6b76;background:#f6f6f8}.doc blockquote.note::before{content:"✎ ملاحظة";color:#555}
+.doc blockquote.sum{border:2px solid #1e8a4c;background:#edf8f1}.doc blockquote.sum::before{content:"✔ الخلاصة";color:#1e8a4c}
+.doc hr.star{border:0;text-align:center;margin:.6em 0}.doc hr.star::after{content:"❖ ❖ ❖";color:#1f55a5;font-size:.9em}
 .doc ul,.doc ol{margin:.3em 0 .7em;padding:0 1.5em 0 0}.doc ul{list-style:disc}.doc ol{list-style:arabic-indic}
 .doc table{width:100%;border-collapse:collapse;margin:.6em 0;font-size:.93em}
 .doc td,.doc th{border:1px solid #9a9aa6;padding:.35em .5em;text-align:right;vertical-align:top;min-width:40px}.doc th{background:#e8eef8}
 .doc img{display:block;max-width:100%;height:auto;margin:.5em auto;border-radius:8px}
-.doc hr{border:0;border-top:2px dashed #b9b9c4;margin:1em 0}
+.doc hr:not([class]){border:0;border-top:2px solid #1f55a5;margin:.8em 0}
 
-#viewer .stage.notestage{direction:rtl;text-align:right;padding:10px}
-.paper{box-sizing:border-box;max-width:760px;margin:0 auto;padding:20px 18px 26px;background:#fff;color:#15151a;border:1px solid #dcdce2;border-top:5px solid #1f55a5;border-radius:14px;text-shadow:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-.dochead{text-align:center;margin-bottom:14px;padding-bottom:10px;border-bottom:3px double #1f55a5;font-family:NoteBody,"Noto Sans Arabic",sans-serif}
-.dochead h1{font-size:1.45em;font-weight:800;line-height:1.6;color:#15151a;letter-spacing:0}.dochead p{font-size:.72em;color:#777}
-.docend{margin-top:22px;text-align:center;font-size:.8em;color:#8a8a96}
-.readbar{height:4px;background:#26262c}.readbar i{display:block;width:0;height:100%;margin-inline-start:0;background:#3f86e0}
-.toc{position:absolute;z-index:3;top:calc(var(--top) + 66px);inset-inline:10px;max-height:55vh;overflow:auto;padding:12px;border-radius:16px;background:#fff;color:#111;box-shadow:0 14px 40px #0008;text-align:right}
+/* القارئ بنظام الصفحات */
+#viewer.reading{background:#e9e9ee;transition:none}
+#viewer.reading .stage.book-pages{direction:rtl;display:flex;padding:0;background:transparent;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none;text-align:right;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.book-pages .slot{box-sizing:border-box;flex:0 0 100%;height:100%;padding:8px;scroll-snap-align:start;scroll-snap-stop:always}
+.book-pages .paper{box-sizing:border-box;position:relative;display:flex;flex-direction:column;max-width:680px;height:100%;margin:0 auto;padding:8px 12px 2px;background:#fff;border:6px double #1f55a5;box-shadow:0 6px 24px #0000002a}
+.book-pages .pbody{position:relative;z-index:1;flex:1;min-height:0;overflow:hidden;display:flow-root}
+.book-pages .pbody.tall{overflow-y:auto}
+.book-pages .pbody img{max-height:42vh}
+.book-pages .pbody>:first-child{margin-top:0}
+.book-pages .pbody>p.cont{text-align-last:justify}
+.pnum{position:relative;z-index:1;text-align:center;font-size:.85em;font-weight:800;line-height:1.8;color:#000;font-family:NoteBody,sans-serif}
+.paper .mark{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#2f7fd0;opacity:.14;pointer-events:none;font-family:NoteBody,"Noto Sans Arabic",sans-serif}
+.paper .mark svg{flex:none;width:72%;max-width:390px;height:auto;aspect-ratio:200/170}
+.paper .mark b{font-size:min(14vw,66px)}
+.readpill{position:absolute;z-index:4;bottom:calc(var(--bot) + 42px);left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:4px;padding:6px;border-radius:99px;background:#1b1b20e8;color:#fff;box-shadow:0 8px 26px #0006;transition:opacity .25s,translate .25s;direction:rtl}
+.readpill.off{opacity:0;translate:0 20px;pointer-events:none}
+.readpill button{min-width:38px;height:38px;border:0;border-radius:99px;background:#ffffff1c;color:#fff;font:inherit;font-size:.8rem;font-weight:700}
+.readpill .count{min-width:54px;text-align:center;font-size:.75rem;direction:ltr}
+.toc{position:absolute;z-index:5;bottom:calc(var(--bot) + 100px);inset-inline:14px;max-height:55vh;overflow:auto;padding:12px;border-radius:18px;background:#fff;color:#111;box-shadow:0 14px 40px #0006;text-align:right}
 .toc[hidden]{display:none}.toc b{display:block;margin-bottom:6px}
 .toc button{display:block;width:100%;padding:9px 6px;border:0;border-bottom:1px solid #eee;background:none;font:inherit;font-size:.82rem;text-align:right}
 .toc .h2{padding-inline-start:16px}.toc .h4{color:#c10f18}
-#viewer .mark{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#2f7fd0;opacity:.11;pointer-events:none;font-family:NoteBody,"Noto Sans Arabic",sans-serif}
-#viewer .mark svg{flex:none;width:min(70vw,390px);height:auto;aspect-ratio:200/170}
-#viewer .mark b{font-size:min(14vw,66px)}
-#viewer.sepia .stage.notestage{background:#3b342a}#viewer.sepia .paper{background:#f6ecd6;color:#3a2e1c}#viewer.sepia .dochead h1{color:#3a2e1c}
-#viewer.night .paper{filter:invert(.92) hue-rotate(180deg)}
+#viewer.sepia{background:#3b342a}#viewer.sepia .paper{background:#f6ecd6}#viewer.sepia .doc{color:#2e2415}
+#viewer.night{background:#0d0d10}#viewer.night .paper{filter:invert(.92) hue-rotate(180deg)}
 #viewer.night .doc img{filter:invert(1) hue-rotate(180deg)}
 
 #editorBody .dochandle{position:sticky;top:0;z-index:4;margin:0 -16px;padding:8px 10px 2px;background:#fff;border-bottom:1px solid #d9d9e0;box-shadow:0 4px 12px #0000000f}

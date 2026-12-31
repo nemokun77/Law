@@ -52,7 +52,9 @@ function cleanNode(node, fix) {
   if (COLOR.test(node.style.backgroundColor)) out.style.backgroundColor = node.style.backgroundColor;
   if (["center", "left", "right", "justify"].includes(node.style.textAlign)) out.style.textAlign = node.style.textAlign;
   if (tag === "SPAN" && /^(bold|[6-9]00)$/.test(node.style.fontWeight)) out.style.fontWeight = "800";
-  if (tag === "BLOCKQUOTE" && ["def", "law", "exam"].includes(node.className)) out.className = node.className;
+  if (tag === "BLOCKQUOTE" && ["def", "law", "exam", "frame", "double", "note", "sum"].includes(node.className)) out.className = node.className;
+  if (tag === "HR" && ["break", "star"].includes(node.className)) out.className = node.className;
+  if (tag === "OL" && /^\d{1,3}$/.test(node.getAttribute("start"))) out.setAttribute("start", node.getAttribute("start"));
   if (tag === "TD" || tag === "TH") ["colspan", "rowspan"].forEach((a) => /^\d{1,2}$/.test(node.getAttribute(a)) && out.setAttribute(a, node.getAttribute(a)));
   out.append(...children);
   return [out];
@@ -71,53 +73,184 @@ function textToHtml(text) {
 }
 const noteHtml = (note) => (note.format === "html" ? cleanHtml(note.body || "") : textToHtml(note.body || ""));
 
-/* ===== القارئ ===== */
+/* ===== القارئ: صفحات كالمذكرة المطبوعة ===== */
 const THEMES = [["", "☀️"], ["sepia", "📜"], ["night", "🌙"]];
+
+// يقسم عنصراً طويلاً عند حدود الكلمات ويحافظ على تنسيقه
+function splitNode(node, fits) {
+  const points = [], walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) for (const m of walker.currentNode.textContent.matchAll(/\s+/g)) points.push([walker.currentNode, m.index]);
+  const part = (from, to) => {
+    const range = document.createRange(), copy = node.cloneNode(false);
+    range.selectNodeContents(node);
+    if (from) range.setStart(...from);
+    if (to) range.setEnd(...to);
+    copy.append(range.cloneContents());
+    return copy;
+  };
+  let low = 0, high = points.length - 1, best = -1;
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    if (fits(part(null, points[mid]))) { best = mid; low = mid + 1; } else high = mid - 1;
+  }
+  return best < 0 ? null : [part(null, points[best]), part(points[best], null), best + 1];
+}
+
+// الجدول يُقسم بين الصفوف مع تكرار صف العناوين
+function splitTable(table, fits) {
+  const rows = [...table.rows], header = rows[0]?.cells[0]?.tagName === "TH" ? rows[0] : null;
+  const make = (list) => {
+    const copy = el("table"), body = el("tbody");
+    body.append(...list.map((r) => r.cloneNode(true)));
+    copy.append(body);
+    return copy;
+  };
+  let take = rows.length - 1;
+  while (take > (header ? 1 : 0) && !fits(make(rows.slice(0, take)))) take--;
+  if (take <= (header ? 1 : 0)) return null;
+  return [make(rows.slice(0, take)), make([...(header ? [header] : []), ...rows.slice(take)])];
+}
+
+function paginate(blocks, newPage) {
+  let body = newPage();
+  const over = () => body.scrollHeight > body.clientHeight + 1;
+  const fits = (node) => { body.append(node); const ok = !over(); node.remove(); return ok; };
+  const turn = () => {
+    // العنوان لا يبقى وحيداً في آخر الصفحة
+    const carry = [];
+    while (body.children.length > 1 && body.lastElementChild.matches("h1,h2,h3,h4")) {
+      carry.unshift(body.lastElementChild);
+      body.lastElementChild.remove();
+    }
+    body = newPage();
+    body.append(...carry);
+  };
+  const queue = [...blocks];
+  while (queue.length) {
+    const node = queue.shift();
+    if (node.matches("hr.break")) { if (body.children.length) body = newPage(); continue; }
+    body.append(node);
+    if (!over()) continue;
+    node.remove();
+    let parts = null;
+    if (node.tagName === "TABLE") parts = splitTable(node, fits);
+    else if (node.textContent.trim() && !node.querySelector("img,table")) {
+      parts = splitNode(node, fits);
+      // لا تقسم لأجل كلمات قليلة
+      if (parts && parts[2] < 6 && body.children.length) parts = null;
+    }
+    if (parts) {
+      parts[0].classList.add("cont");
+      body.append(parts[0]);
+      queue.unshift(parts[1]);
+      body = newPage();
+    } else if (body.children.length) {
+      turn();
+      queue.unshift(node);
+    } else {
+      // عنصر أطول من الصفحة ولا يمكن تقسيمه
+      body.append(node);
+      body.classList.add("tall");
+      if (queue.length) body = newPage();
+    }
+  }
+}
+
 function openNote(note) {
-  viewerTicket++;
+  const ticket = ++viewerTicket;
   viewerCleanup?.();
-  const view = $("#viewer"), stage = el("div", "stage notestage"), paper = el("div", "paper"), content = el("div", "doc");
-  const mark = el("div", "mark"), bar = el("div", "vbar"), progress = el("div", "readbar"), fill = el("i"), toc = el("div", "toc");
-  let size = store.get("noteSize") || 17, theme = store.get("noteTheme") || 0;
+  const view = $("#viewer"), stage = el("div", "stage book-pages"), pill = el("div", "readpill"), toc = el("div", "toc");
+  let size = store.get("noteSize") || 16, theme = store.get("noteTheme") || 0, current = note.id ? store.get("notepage:" + note.id) || 0 : 0;
+  let slots = [], hideTimer = 0, sizeKey = "";
+  const counter = el("span", "count");
+  const show_ = (visible) => {
+    clearTimeout(hideTimer);
+    pill.classList.toggle("off", !visible);
+    if (!visible) toc.hidden = true;
+  };
+  const step = () => stage.clientWidth;
+  const go = (index, smooth) => {
+    current = Math.max(0, Math.min(slots.length - 1, index));
+    stage.scrollTo({ left: -current * step(), behavior: smooth ? "smooth" : "auto" });
+    counter.textContent = `${current + 1} / ${slots.length}`;
+  };
+  const build = (keep) => {
+    const source = el("div", "doc");
+    source.innerHTML = noteHtml(note);
+    const blocks = [...source.childNodes].map((n) => {
+      if (n.nodeType === 1 && !n.matches("b,strong,i,em,u,s,span,br,img")) return n;
+      const p = el("p");
+      p.append(n);
+      return p;
+    }).filter((n) => n.textContent.trim() || n.matches("hr,table") || n.querySelector("img"));
+    if (note.title && blocks[0]?.textContent.trim() !== note.title) blocks.unshift(el("h1", "", note.title));
+    const titles = [];
+    slots = [];
+    stage.replaceChildren();
+    stage.style.fontSize = size + "px";
+    paginate(blocks, () => {
+      const slot = el("div", "slot"), sheet = el("div", "paper"), mark = el("div", "mark"), body = el("div", "doc pbody");
+      mark.innerHTML = SCALES;
+      mark.append(el("b", "", "قانوني"));
+      sheet.append(mark, body, el("div", "pnum", String(slots.length + 1)));
+      slot.append(sheet);
+      stage.append(slot);
+      slots.push(slot);
+      return body;
+    });
+    slots.forEach((slot, i) => slot.querySelectorAll("h1,h2,h4").forEach((h) => titles.push([h, i])));
+    toc.replaceChildren(el("b", "", "فهرس المذكرة"), ...titles.map(([h, i]) => button(h.tagName.toLowerCase(), `${h.textContent} · ${i + 1}`, () => { toc.hidden = true; go(i); })));
+    sizeKey = `${stage.clientWidth}x${stage.clientHeight}`;
+    go(keep);
+  };
   const apply = () => {
-    paper.style.fontSize = size + "px";
     view.classList.remove("sepia", "night");
     if (THEMES[theme][0]) view.classList.add(THEMES[theme][0]);
     themeButton.textContent = THEMES[theme][1];
   };
-  const resize = (step) => () => { size = Math.min(28, Math.max(13, size + step)); store.set("noteSize", size); apply(); };
-  const themeButton = button("chip", "", () => { theme = (theme + 1) % THEMES.length; store.set("noteTheme", theme); apply(); });
-  content.innerHTML = noteHtml(note);
-  const headings = [...content.querySelectorAll("h1,h2,h4")];
+  // يحافظ على نفس الموضع تقريباً عند تغيير الحجم
+  const rebuild = () => { const at = slots.length ? current / slots.length : 0; build(0); go(Math.round(at * slots.length)); };
+  const resize = (by) => () => { size = Math.min(24, Math.max(13, size + by)); store.set("noteSize", size); rebuild(); };
+  const themeButton = button("", "", () => { theme = (theme + 1) % THEMES.length; store.set("noteTheme", theme); apply(); });
+  pill.append(button("", "✕", closeSheet), button("", "☰", () => (toc.hidden = !toc.hidden)), counter,
+    button("", "أ−", resize(-1)), button("", "أ+", resize(1)), themeButton);
   toc.hidden = true;
-  toc.append(el("b", "", "فهرس المذكرة"), ...headings.map((h) => button(h.tagName.toLowerCase(), h.textContent, () => {
-    toc.hidden = true;
-    h.scrollIntoView({ behavior: "smooth", block: "start" });
-  })));
-  const list = button("chip", "☰", () => (toc.hidden = !toc.hidden));
-  list.hidden = headings.length < 2;
-  bar.append(button("chip", "✕", closeSheet), el("strong", "", note.title || "معاينة"), list, button("chip", "أ−", resize(-2)), button("chip", "أ+", resize(2)), themeButton);
-  progress.append(fill);
-  mark.innerHTML = SCALES;
-  mark.append(el("b", "", "قانوني"));
-  const words = content.textContent.trim().split(/\s+/).length;
-  const head = el("div", "dochead");
-  head.append(el("h1", "", note.title || "معاينة"), el("p", "", `⏱ ${Math.max(1, Math.round(words / 180))} دقيقة قراءة`));
-  paper.append(head, content, el("div", "docend", "⚖ قانوني"));
+
+  // لمسة على الأطراف تقلب الصفحة، وفي المنتصف تُظهر الأدوات
+  stage.onclick = (e) => {
+    const x = (e.clientX - stage.getBoundingClientRect().left) / stage.clientWidth;
+    if (x < 0.25) return go(current + 1, true);
+    if (x > 0.75) return go(current - 1, true);
+    show_(pill.classList.contains("off"));
+  };
+  stage.onscroll = () => {
+    if (!slots.length) return;
+    current = Math.min(slots.length - 1, Math.round(Math.abs(stage.scrollLeft) / step()));
+    counter.textContent = `${current + 1} / ${slots.length}`;
+    if (note.id) store.set("notepage:" + note.id, current);
+  };
   // منع النسخ والتحديد
   ["copy", "cut", "contextmenu", "selectstart", "dragstart"].forEach((type) => stage.addEventListener(type, (e) => e.preventDefault()));
-  stage.append(paper);
-  apply();
-  view.replaceChildren(bar, progress, toc, stage, mark);
+  view.classList.add("reading");
+  view.replaceChildren(stage, toc, pill);
   view.hidden = false;
-  const key = "notepos:" + note.id;
-  stage.scrollTop = (note.id && store.get(key)) || 0;
-  stage.onscroll = () => {
-    fill.style.width = (stage.scrollTop / Math.max(1, stage.scrollHeight - stage.clientHeight)) * 100 + "%";
-    if (note.id) store.set(key, stage.scrollTop);
-  };
-  viewerCleanup = () => view.classList.remove("sepia", "night");
+  apply();
   pushLayer();
+  const onResize = () => { if (`${stage.clientWidth}x${stage.clientHeight}` !== sizeKey) rebuild(); };
+  viewerCleanup = () => {
+    clearTimeout(hideTimer);
+    removeEventListener("resize", onResize);
+    view.classList.remove("reading", "sepia", "night");
+  };
+  // التقسيم يحتاج الخط والصور جاهزة
+  const probe = el("div");
+  probe.innerHTML = noteHtml(note);
+  Promise.all([document.fonts.load("700 16px NoteBody", "مذكرة"), ...[...probe.querySelectorAll("img")].map((i) => i.decode())]).catch(() => {}).then(() => {
+    if (ticket !== viewerTicket) return;
+    build(current);
+    addEventListener("resize", onResize);
+    hideTimer = setTimeout(() => show_(false), 3000);
+  });
 }
 
 /* ===== محرر المشرف (مثل Word) ===== */
@@ -240,11 +373,15 @@ function noteEditor(note) {
       tool("🖍", "تظليل", () => run("hiliteColor", "#fff27a")), tool("⌫", "مسح التنسيق", () => { run("removeFormat"); run("formatBlock", "p"); })),
     line(tool("نص", "نص عادي", block("p")), tool("❓ سؤال", "مربع سؤال", block("h4"), "red"), tool("عنوان رئيسي", "", block("h1"), "navy"),
       tool("عنوان", "", block("h2"), "blue"), tool("عنوان فرعي", "", block("h3"), "green"),
-      tool("📘 تعريف", "", block("blockquote", "def")), tool("⚖ مادة قانونية", "", block("blockquote", "law")), tool("⭐ مهم للامتحان", "", block("blockquote", "exam"))),
+      tool("📝 سؤال امتحان", "", () => run("insertHTML", "<h4>سؤال في الامتحان: </h4>"), "red")),
+    line(tool("▭ إطار", "", block("blockquote", "frame")), tool("▣ إطار مزدوج", "", block("blockquote", "double")),
+      tool("📘 تعريف", "", block("blockquote", "def")), tool("⚖ مادة قانونية", "", block("blockquote", "law")), tool("⭐ مهم للامتحان", "", block("blockquote", "exam")),
+      tool("✎ ملاحظة", "", block("blockquote", "note")), tool("✔ الخلاصة", "", block("blockquote", "sum"))),
     line(tool("• نقاط", "", () => run("insertUnorderedList")), tool("١. ترقيم", "", () => run("insertOrderedList")),
       tool("⇥ يمين", "", () => run("justifyRight")), tool("↔ توسيط", "", () => run("justifyCenter")),
       tool("▦ جدول", "", table), tool("＋ صف", "", addRow), tool("＋ عمود", "", addColumn),
-      tool("🖼 صورة", "", () => { remember(); picker.click(); }), tool("― فاصل", "", () => run("insertHorizontalRule"))));
+      tool("🖼 صورة", "", () => { remember(); picker.click(); }), tool("― فاصل", "", () => run("insertHorizontalRule")),
+      tool("❖ زخرفة", "", () => run("insertHTML", '<hr class="star"><p><br></p>')), tool("⤓ صفحة جديدة", "", () => run("insertHTML", '<hr class="break"><p><br></p>'))));
 
   doc.onpaste = (e) => {
     e.preventDefault();

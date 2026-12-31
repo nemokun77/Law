@@ -34,7 +34,7 @@ jobs:
             done
           done
           for s in arabic latin; do
-            for f in "NoteBody noto-sans-arabic 500" "NoteBody noto-sans-arabic 800"; do
+            for f in "NoteBody noto-sans-arabic 700" "NoteBody noto-sans-arabic 800"; do
               set -- $f
               cp node_modules/@fontsource/$2/files/$2-$s-$3-normal.woff2 www/fonts/
               range=U+0000-00FF; [ $s = arabic ] && range=U+0600-06FF,U+0750-077F,U+FB50-FDFF,U+FE70-FEFF
@@ -46,7 +46,7 @@ jobs:
           npx cap add android
           cp app-assets/google-services.json android/app/
           sed -i 's/^ext {/ext {\n    rgcfaIncludeGoogle = true/' android/variables.gradle
-          sed -i 's/versionCode 1$/versionCode 9/; s/versionName "1.0"/versionName "9.0"/' android/app/build.gradle
+          sed -i 's/versionCode 1$/versionCode 10/; s/versionName "1.0"/versionName "10.0"/' android/app/build.gradle
           sed -i 's|<uses-permission android:name="android.permission.INTERNET" />|&\n    <uses-permission android:name="android.permission.VIBRATE" />\n    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />\n    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />|' android/app/src/main/AndroidManifest.xml
           sed -i 's|<application|<application android:requestLegacyExternalStorage="true"|' android/app/src/main/AndroidManifest.xml
           cp -r app-assets/res/. android/app/src/main/res/

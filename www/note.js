@@ -1,12 +1,14 @@
-/* ===== المذكرات المكتوبة: صفحات بتنسيق المذكرة المطبوعة ===== */
-const NOTE_WIDTH = 794;
+/* ===== المذكرات المكتوبة ===== */
+const SCALES = '<svg viewBox="0 0 200 170" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"><path d="M100 18v132M62 154h76M34 40h132M34 40 10 96h48zM166 40l-24 56h48zM10 96c4 24 44 24 48 0M142 96c4 24 44 24 48 0"/><circle cx="100" cy="14" r="8"/></svg>';
+const NOTE_TYPES = { q: ["?? ", "سؤال"], t: ["# ", "عنوان رئيسي"], h: ["## ", "عنوان"], s: ["### ", "عنوان فرعي"], p: ["", "نص"] };
+
 // نوع كل سطر من بدايته
 function noteBlocks(body) {
   return body.split("\n").map((raw) => {
     const line = raw.trim();
     const plain = line.replace(/[\u064B-\u0652]/g, "");
-    if (!line) return { type: "gap", text: "" };
-    if (line === "---") return { type: "break", text: "" };
+    if (!line || line === "---") return { type: "gap", text: "" };
+    if (line.startsWith("?? ")) return { type: "q", text: line.slice(3) };
     if (line.startsWith("### ")) return { type: "s", text: line.slice(4) };
     if (line.startsWith("## ")) return { type: "h", text: line.slice(3) };
     if (line.startsWith("# ")) return { type: "t", text: line.slice(2) };
@@ -16,82 +18,61 @@ function noteBlocks(body) {
   });
 }
 
-function notePage(number) {
-  const sheet = el("div", "paper"), frame = el("div", "frame"), body = el("div", "pbody");
-  frame.append(body, el("div", "pnum", String(number)));
-  sheet.append(frame);
-  return { sheet, body };
+// النسخ المحفوظة داخل التطبيق، تُقرأ بدون إنترنت
+const savedNotes = (path) => store.get("notes:" + path) || [];
+function saveNote(path, note) {
+  store.set("notes:" + path, [note, ...savedNotes(path).filter((n) => n.id !== note.id)]);
+  return savedNotes(path).some((n) => n.id === note.id);
 }
-
-// يوزع الأسطر على صفحات A4 ويقسم الفقرة الطويلة بين صفحتين
-function paginate(note, host) {
-  const pages = [];
-  const newPage = () => { const p = notePage(pages.length + 1); pages.push(p); host.append(p.sheet); return p; };
-  let page = newPage();
-  const over = () => page.body.scrollHeight > page.body.clientHeight + 1;
-  const turn = () => {
-    // العنوان لا يبقى وحيداً في آخر الصفحة
-    const carry = [];
-    while (page.body.children.length > 1 && page.body.lastChild.matches(".n-t,.n-h,.n-s,.n-q")) {
-      carry.unshift(page.body.lastChild);
-      page.body.lastChild.remove();
-    }
-    page = newPage();
-    page.body.append(...carry);
-  };
-  for (const block of noteBlocks(note.body || "")) {
-    if (block.type === "break") { if (page.body.children.length) page = newPage(); continue; }
-    if (block.type === "gap") { if (page.body.children.length) { const g = el("div", "n-gap"); page.body.append(g); if (over()) g.remove(); } continue; }
-    let words = block.text.split(/\s+/);
-    while (words.length) {
-      const node = el("div", "n-" + block.type);
-      node.append(el("span", "", words.join(" ")));
-      page.body.append(node);
-      if (!over()) break;
-      const text = node.firstChild;
-      if (block.type === "p") {
-        let low = 0, high = words.length - 1;
-        while (low < high) {
-          const mid = Math.ceil((low + high) / 2);
-          text.textContent = words.slice(0, mid).join(" ");
-          if (over()) high = mid - 1; else low = mid;
-        }
-        if (low >= 6 || (low > 0 && page.body.children.length === 1)) {
-          text.textContent = words.slice(0, low).join(" ");
-          node.classList.add("cont");
-          words = words.slice(low);
-          page = newPage();
-          continue;
-        }
-      }
-      if (page.body.children.length === 1) break;
-      node.remove();
-      turn();
-    }
-  }
-  return pages;
+// يحدّث المحفوظ بأحدث تعديل ويحذف ما أخفاه المشرف
+function syncNotes(path, items) {
+  if (!savedNotes(path).length) return;
+  store.set("notes:" + path, savedNotes(path).map((n) => items.find((i) => i.id === n.id) || n).filter((n) => n.published !== false));
 }
 
 async function openNote(note) {
   const ticket = ++viewerTicket;
   viewerCleanup?.();
-  const view = $("#viewer"), stage = el("div", "stage notestage"), paper = el("div", "notebook"), bar = el("div", "vbar");
-  let zoom = 1;
-  const fit = () => (paper.style.zoom = ((stage.clientWidth - 12) / NOTE_WIDTH) * zoom);
-  const resize = (step) => () => { zoom = Math.min(3, Math.max(1, zoom + step)); fit(); };
-  bar.append(button("chip", "✕", closeSheet), el("strong", "", note.title || "معاينة"), button("chip", "－", resize(-0.25)), button("chip", "＋", resize(0.25)),
-    button("chip", "🌙", () => stage.classList.toggle("night")));
+  viewerCleanup = null;
+  const view = $("#viewer"), stage = el("div", "stage notestage"), paper = el("div", "paper"), mark = el("div", "mark"), bar = el("div", "vbar");
+  let size = store.get("noteSize") || 17;
+  const resize = (step) => () => {
+    size = Math.min(28, Math.max(13, size + step));
+    paper.style.fontSize = size + "px";
+    store.set("noteSize", size);
+  };
+  bar.append(button("chip", "✕", closeSheet), el("strong", "", note.title || "معاينة"), button("chip", "أ−", resize(-2)), button("chip", "أ+", resize(2)),
+    button("chip", "🌙", () => view.classList.toggle("night")));
+  mark.innerHTML = SCALES;
+  mark.append(el("b", "", "قانوني"));
+  paper.style.fontSize = size + "px";
+  paper.append(...noteBlocks(note.body || "").map((b) => el("div", "n-" + b.type, b.text)));
+  // منع النسخ والتحديد
+  ["copy", "cut", "contextmenu", "selectstart", "dragstart"].forEach((type) => stage.addEventListener(type, (e) => e.preventDefault()));
   stage.append(paper);
-  view.replaceChildren(bar, stage);
+  view.classList.remove("night");
+  view.replaceChildren(bar, stage, mark);
   view.hidden = false;
   pushLayer();
-  try { await Promise.all([document.fonts.load("700 16px NoteBody", "مذكرة")]); } catch {}
   if (ticket !== viewerTicket) return;
-  paginate(note, paper);
-  fit();
-  addEventListener("resize", fit);
-  viewerCleanup = () => removeEventListener("resize", fit);
 }
+
+/* ===== محرر المشرف ===== */
+// إصلاح شائع لنص منسوخ من PDF (تركيبات لا تأتي في العربية أصلاً)
+const fixCopied = (text) => text.replace(/األ/g, "الأ").replace(/اإل/g, "الإ").replace(/اآل/g, "الآ").replace(/اال/g, "الا");
+
+function toCards(body) {
+  const cards = [];
+  noteBlocks(body).forEach((b) => {
+    if (b.type === "gap") return cards.push(null);
+    const last = cards[cards.length - 1];
+    if (b.type === "p" && last?.type === "p") last.text += "\n" + b.text;
+    else cards.push({ type: b.type, text: b.text });
+  });
+  return cards.filter(Boolean);
+}
+const toBody = (cards) => cards.filter((c) => c.text.trim())
+  .map((c) => (c.type === "p" ? c.text.trim() : NOTE_TYPES[c.type][0] + c.text.trim().replace(/\s*\n\s*/g, " "))).join("\n\n");
 
 function noteEditor(note) {
   devSection = "notes";
@@ -100,31 +81,59 @@ function noteEditor(note) {
   show("editor");
   const draft = note ? null : store.get("noteDraft");
   const source = note || draft || {};
-  const field = (placeholder, value, max) => {
-    const input = el("input", "input");
-    Object.assign(input, { placeholder, value: value || "", maxLength: max });
-    return input;
-  };
-  const title = field("عنوان المذكرة (يظهر في القائمة)", source.title, 120);
-  const text = el("textarea", "input notetext");
-  Object.assign(text, { placeholder: "اكتب أو الصق المذكرة هنا...\n\nس: اكتب في ...؟\nأولاً: ...\n### ١- عنوان فرعي", value: source.body || "", maxLength: 200000 });
-  const read = () => ({ title: title.value.trim(), body: text.value });
+  const cards = toCards(source.body || "");
+  if (!cards.length) cards.push({ type: "q", text: "" }, { type: "p", text: "" });
+  const title = el("input", "input"), list = el("div", "notecards");
+  Object.assign(title, { placeholder: "اسم المذكرة", value: source.title || "", maxLength: 120 });
+  const read = () => ({ title: title.value.trim(), body: toBody(cards) });
   const changed = () => { dirty = true; if (!note) store.set("noteDraft", read()); };
-  [title, text].forEach((x) => (x.oninput = changed));
-  const prefix = (mark) => () => {
-    const at = text.selectionStart, start = text.value.lastIndexOf("\n", at - 1) + 1;
-    const rest = text.value.slice(start).replace(/^(#{1,3} |س: )/, "");
-    text.value = text.value.slice(0, start) + mark + rest;
-    text.focus();
-    text.selectionStart = text.selectionEnd = start + mark.length;
-    changed();
+  title.oninput = changed;
+  const grow = (area) => { area.style.height = "auto"; area.style.height = area.scrollHeight + 4 + "px"; };
+
+  const draw = (focus) => {
+    list.replaceChildren(...cards.map((card, i) => {
+      const box = el("div", "ncard " + card.type), top = el("div", "ntop"), area = el("textarea");
+      const move = (step) => () => {
+        const to = i + step;
+        if (to < 0 || to >= cards.length) return;
+        [cards[i], cards[to]] = [cards[to], cards[i]];
+        changed(); draw();
+      };
+      top.append(el("b", "", NOTE_TYPES[card.type][1]), button("", "↑", move(-1)), button("", "↓", move(1)), button("", "✕", () => {
+        if (card.text.trim() && !confirm("حذف هذا الجزء؟")) return;
+        cards.splice(i, 1);
+        changed(); draw();
+      }));
+      Object.assign(area, { value: card.text, rows: card.type === "p" ? 3 : 1, placeholder: card.type === "q" ? "س: اكتب السؤال..." : "اكتب هنا..." });
+      area.oninput = () => { card.text = area.value; grow(area); changed(); };
+      box.append(top, area);
+      return box;
+    }));
+    list.querySelectorAll("textarea").forEach(grow);
+    if (focus !== undefined) list.querySelectorAll("textarea")[focus]?.focus();
   };
-  const tools = el("div", "chips notetools");
-  tools.append(button("", "❓ سؤال", prefix("س: ")), button("", "العنوان", prefix("# ")), button("", "🔵 عنوان", prefix("## ")),
-    button("", "🟢 فرعي", prefix("### ")), button("", "عادي", prefix("")), button("", "⤓ صفحة جديدة", () => { text.setRangeText("\n---\n", text.selectionStart, text.selectionEnd, "end"); changed(); }));
+
+  const add = el("div", "noteadd");
+  add.append(...["q", "h", "s", "p"].map((type) => button(type, "＋ " + NOTE_TYPES[type][1], () => {
+    cards.push({ type, text: "" });
+    changed(); draw(cards.length - 1);
+  })));
+  const paste = button("wide ghost", "📋 لصق مذكرة كاملة", () => {
+    const area = el("textarea", "input");
+    Object.assign(area, { rows: 8, placeholder: "الصق النص هنا، وسيتم تقسيمه تلقائياً..." });
+    openSheet(el("h2", "", "لصق نص كامل"), area, button("solid wide", "تقسيم وإضافة", () => {
+      const added = toCards(fixCopied(area.value));
+      if (!added.length) return toast("الصق النص أولاً");
+      for (let i = cards.length - 1; i >= 0; i--) if (!cards[i].text.trim()) cards.splice(i, 1);
+      cards.push(...added);
+      closeSheet(); changed(); draw();
+      toast("تمت الإضافة · راجع النص");
+    }));
+  });
+
   const save = (published) => async () => {
     const data = read();
-    if (!data.title || !data.body.trim()) return toast("اكتب العنوان ونص المذكرة");
+    if (!data.title || !data.body) return toast("اكتب اسم المذكرة ونصها");
     try {
       await db.set(`${levelPath("notes", devLevel)}/${note?.id || "t" + Date.now()}`, { ...data, created: note?.created || Date.now(), published });
     } catch { return toast("تعذر الحفظ، تأكد من الإنترنت"); }
@@ -133,19 +142,25 @@ function noteEditor(note) {
     closeEditor();
   };
   const form = el("div", "panel");
-  form.append(el("h3", "", note ? "تعديل مذكرة" : "مذكرة مكتوبة جديدة"), title);
+  form.append(el("h3", "", note ? "تعديل مذكرة" : "مذكرة جديدة"), title, paste);
   const actions = el("div", "noteactions");
   actions.append(button("wide ghost", "👁 معاينة", () => openNote(read())), button("solid wide", "نشر", save(true)),
     button("wide ghost", "حفظ كمسودة", save(false)), button("wide ghost", "إلغاء", () => leaveEditor() && closeEditor()));
-  $("#editorBody").replaceChildren(form, tools, text, actions);
+  $("#editorBody").replaceChildren(form, list, add, actions);
+  draw();
   dirty = false;
   $("#editor").scrollTop = 0;
 }
 
 function showNote(section, level, note) {
-  const read = () => { track(`فتح "${note.title}"`); openNote(note); };
-  if (!isAdmin) return read();
   const path = `${levelPath(section, level)}/${note.id}`;
+  const read = () => {
+    track(`فتح "${note.title}"`);
+    const fresh = !savedNotes(levelPath(section, level)).some((n) => n.id === note.id);
+    if (saveNote(levelPath(section, level), note) && fresh) { toast("تم تنزيل المذكرة داخل التطبيق"); renderSection(section, true); }
+    openNote(note);
+  };
+  if (!isAdmin) return read();
   const { id, ...data } = note;
   const live = note.published !== false;
   const act = (run) => async () => { try { await run(); } catch { toast("تعذر تنفيذ العملية"); } };

@@ -121,12 +121,17 @@ async function renderSection(section, force = false) {
   const level = { year: profile.year, term: profile.term };
   const path = levelPath(section, level);
   const request = (requests[section] = (requests[section] || 0) + 1);
-  const cached = listCache.get(path);
+  const offline = section === "notes" ? savedNotes(path) : [];
+  const cached = listCache.get(path) || (offline.length ? offline : null);
   if (cached) drawSection(box, section, level, cached, force);
   else box.replaceChildren(heading(SECTIONS[section][0], ""), el("div", "skeleton"), el("div", "skeleton"));
   if (!cached) box.dataset.sign = "";
   try {
     const items = (await db.list(path)).sort((a, b) => b.created - a.created);
+    if (section === "notes") {
+      if (!items.length && offline.length && !navigator.onLine) return;
+      syncNotes(path, items);
+    }
     listCache.set(path, items);
     if (request === requests[section]) drawSection(box, section, level, items);
   } catch {
@@ -138,7 +143,7 @@ async function renderSection(section, force = false) {
 function drawSection(box, section, level, all, force) {
   const [head, word, note] = SECTIONS[section];
   const items = all.filter((i) => (isAdmin || i.published !== false) && (i.questions || i.chunks || i.answer || i.body));
-  const sign = JSON.stringify([section, level, isAdmin, items.map((i) => [i.id, i.title, i.questions?.length, i.kind, i.examYear, i.published, i.body?.length])]);
+  const sign = JSON.stringify([section, level, isAdmin, items.map((i) => [i.id, i.title, i.questions?.length, i.kind, i.examYear, i.published, i.body, section === "notes" && savedNotes(levelPath(section, level)).some((n) => n.id === i.id)])]);
   if (!force && box.dataset.sign === sign) return;
   box.dataset.sign = sign;
   box.replaceChildren(heading(head, items.length ? items.length + " عنصر" : ""), el("p", "mute", note));
@@ -153,7 +158,7 @@ function drawSection(box, section, level, all, force) {
       return b;
     }
     let sub = store.get("saved:" + item.id) ? "PDF · ✓ محفوظ" : item.answer ? "سؤال وإجابة" : "PDF";
-    if (item.body) sub = item.published === false ? "○ مسودة" : "مذكرة مكتوبة";
+    if (item.body) sub = item.published === false ? "○ مسودة" : savedNotes(levelPath(section, level)).some((n) => n.id === item.id) ? "✓ محفوظة في التطبيق" : "⬇ اضغط للتنزيل";
     if (item.questions) {
       const best = store.get(`score:${user.uid}:${item.id}`);
       sub = [item.published === false && "○ مسودة", item.examYear, `${item.questions.length} سؤال`, item.minutes && `${item.minutes} دقيقة`, best !== null && `أفضل ${best}%`].filter(Boolean).join(" · ");

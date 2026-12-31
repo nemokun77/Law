@@ -34,7 +34,7 @@ jobs:
             done
           done
           for s in arabic latin; do
-            for f in "NoteBody noto-sans-arabic 700" "NoteHead cairo 800"; do
+            for f in "NoteBody noto-sans-arabic 700"; do
               set -- $f
               cp node_modules/@fontsource/$2/files/$2-$s-$3-normal.woff2 www/fonts/
               range=U+0000-00FF; [ $s = arabic ] && range=U+0600-06FF,U+0750-077F,U+FB50-FDFF,U+FE70-FEFF

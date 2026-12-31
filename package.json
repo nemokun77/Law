@@ -9,7 +9,6 @@
     "@capacitor/core": "^7.0.0",
     "@fontsource/alexandria": "^5.0.0",
     "@fontsource/noto-sans-arabic": "^5.0.0",
-    "@fontsource/cairo": "^5.0.0",
     "firebase": "^11.0.0",
     "@capacitor/filesystem": "^7.0.0",
     "@capacitor/share": "^7.0.0",

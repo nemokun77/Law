@@ -1,7 +1,5 @@
 /* ===== المذكرات المكتوبة: صفحات بتنسيق المذكرة المطبوعة ===== */
 const NOTE_WIDTH = 794;
-const SCALES = '<svg viewBox="0 0 200 170" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"><path d="M100 18v132M62 154h76M34 40h132M34 40 10 96h48zM166 40l-24 56h48zM10 96c4 24 44 24 48 0M142 96c4 24 44 24 48 0"/><circle cx="100" cy="14" r="8"/></svg>';
-
 // نوع كل سطر من بدايته
 function noteBlocks(body) {
   return body.split("\n").map((raw) => {
@@ -18,14 +16,9 @@ function noteBlocks(body) {
   });
 }
 
-function notePage(note, number) {
-  const sheet = el("div", "paper"), frame = el("div", "frame"), head = el("div", "phead"), mark = el("div", "mark"), body = el("div", "pbody");
-  const phone = el("span", "phone", note.phone || "");
-  phone.dir = "ltr";
-  head.append(el("span", "owner", note.owner || ""), phone);
-  mark.innerHTML = SCALES;
-  mark.append(el("b", "", note.mark || ""));
-  frame.append(head, mark, body, el("div", "pnum", String(number)));
+function notePage(number) {
+  const sheet = el("div", "paper"), frame = el("div", "frame"), body = el("div", "pbody");
+  frame.append(body, el("div", "pnum", String(number)));
   sheet.append(frame);
   return { sheet, body };
 }
@@ -33,7 +26,7 @@ function notePage(note, number) {
 // يوزع الأسطر على صفحات A4 ويقسم الفقرة الطويلة بين صفحتين
 function paginate(note, host) {
   const pages = [];
-  const newPage = () => { const p = notePage(note, pages.length + 1); pages.push(p); host.append(p.sheet); return p; };
+  const newPage = () => { const p = notePage(pages.length + 1); pages.push(p); host.append(p.sheet); return p; };
   let page = newPage();
   const over = () => page.body.scrollHeight > page.body.clientHeight + 1;
   const turn = () => {
@@ -92,7 +85,7 @@ async function openNote(note) {
   view.replaceChildren(bar, stage);
   view.hidden = false;
   pushLayer();
-  try { await Promise.all([document.fonts.load("700 16px NoteBody", "مذكرة"), document.fonts.load("800 30px NoteHead", "مذكرة")]); } catch {}
+  try { await Promise.all([document.fonts.load("700 16px NoteBody", "مذكرة")]); } catch {}
   if (ticket !== viewerTicket) return;
   paginate(note, paper);
   fit();
@@ -107,21 +100,17 @@ function noteEditor(note) {
   show("editor");
   const draft = note ? null : store.get("noteDraft");
   const source = note || draft || {};
-  const last = store.get("noteHead") || {};
   const field = (placeholder, value, max) => {
     const input = el("input", "input");
     Object.assign(input, { placeholder, value: value || "", maxLength: max });
     return input;
   };
   const title = field("عنوان المذكرة (يظهر في القائمة)", source.title, 120);
-  const owner = field("اسم صاحب المذكرة (أعلى اليمين)", source.owner ?? last.owner, 40);
-  const phone = field("رقم الهاتف (أعلى اليسار، اختياري)", source.phone ?? last.phone, 30);
-  const mark = field("نص العلامة المائية (اختياري)", source.mark ?? last.mark, 30);
   const text = el("textarea", "input notetext");
   Object.assign(text, { placeholder: "اكتب أو الصق المذكرة هنا...\n\nس: اكتب في ...؟\nأولاً: ...\n### ١- عنوان فرعي", value: source.body || "", maxLength: 200000 });
-  const read = () => ({ title: title.value.trim(), owner: owner.value.trim(), phone: phone.value.trim(), mark: mark.value.trim(), body: text.value });
+  const read = () => ({ title: title.value.trim(), body: text.value });
   const changed = () => { dirty = true; if (!note) store.set("noteDraft", read()); };
-  [title, owner, phone, mark, text].forEach((x) => (x.oninput = changed));
+  [title, text].forEach((x) => (x.oninput = changed));
   const prefix = (mark) => () => {
     const at = text.selectionStart, start = text.value.lastIndexOf("\n", at - 1) + 1;
     const rest = text.value.slice(start).replace(/^(#{1,3} |س: )/, "");
@@ -139,13 +128,12 @@ function noteEditor(note) {
     try {
       await db.set(`${levelPath("notes", devLevel)}/${note?.id || "t" + Date.now()}`, { ...data, created: note?.created || Date.now(), published });
     } catch { return toast("تعذر الحفظ، تأكد من الإنترنت"); }
-    store.set("noteHead", { owner: data.owner, phone: data.phone, mark: data.mark });
     if (!note) store.set("noteDraft", null);
     toast(`${published ? "نُشرت" : "حُفظت كمسودة"} · ${levelName(devLevel)}`);
     closeEditor();
   };
   const form = el("div", "panel");
-  form.append(el("h3", "", note ? "تعديل مذكرة" : "مذكرة مكتوبة جديدة"), title, owner, phone, mark);
+  form.append(el("h3", "", note ? "تعديل مذكرة" : "مذكرة مكتوبة جديدة"), title);
   const actions = el("div", "noteactions");
   actions.append(button("wide ghost", "👁 معاينة", () => openNote(read())), button("solid wide", "نشر", save(true)),
     button("wide ghost", "حفظ كمسودة", save(false)), button("wide ghost", "إلغاء", () => leaveEditor() && closeEditor()));

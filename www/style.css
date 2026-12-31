@@ -375,11 +375,7 @@ button.xcard{width:100%;text-align:start}
 .notebook{width:794px;margin:0 auto}
 .paper{box-sizing:border-box;width:794px;height:1123px;margin-bottom:14px;padding:10px 16px;background:#fff;color:#000;font-family:NoteBody,"Noto Sans Arabic",Arial,sans-serif;font-weight:700;font-size:16.5px;line-height:1.5;text-shadow:none}
 .paper *{box-sizing:border-box;letter-spacing:0}
-.paper .frame{position:relative;height:100%;display:flex;flex-direction:column;border:6px double #1f55a5;padding:4px 14px 2px}
-.phead{display:flex;justify-content:space-between;align-items:center;min-height:52px;color:#17365d;font-family:NoteHead,Cairo,NoteBody,sans-serif;font-weight:800;font-size:31px;line-height:1.3}
-.phead .phone{font-size:27px}
-.mark{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#2f7fd0;opacity:.17;pointer-events:none;font-family:NoteHead,Cairo,NoteBody,sans-serif}
-.mark svg{flex:none;width:390px;height:332px}.mark b{font-size:66px;font-weight:800;text-align:center}
+.paper .frame{position:relative;height:100%;display:flex;flex-direction:column;border:6px double #1f55a5;padding:12px 14px 2px}
 .pbody{position:relative;flex:1;min-height:0;overflow:hidden;overflow-wrap:anywhere}
 .pnum{text-align:center;font-size:18px}
 .n-p{text-align:justify}.n-p.cont{text-align-last:justify}

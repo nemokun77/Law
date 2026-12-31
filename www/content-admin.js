@@ -196,7 +196,21 @@ function coverCard(section, level, item, open) {
   const state = item.published === false ? "مسودة" : saved ? "✓ محفوظ" : "⬇ تنزيل";
   art.append(el("span", "state", state));
   card.append(art, el("strong", "", item.title), info);
-  if (item.body) {
+  if (item.format === "page") {
+    // الصورة المصغرة هي التصميم نفسه
+    const frame = pageFrame(item.body);
+    frame.classList.add("mini");
+    info.textContent = "HTML";
+    const fit = () => {
+      if (!art.clientWidth) return;
+      const scale = art.clientWidth / 390;
+      Object.assign(frame.style, { zoom: scale, height: art.clientHeight / scale + "px" });
+      fitFrame(frame);
+    };
+    frame.onload = fit;
+    art.querySelector(".plain").replaceWith(frame);
+    new ResizeObserver(fit).observe(art);
+  } else if (item.body) {
     countQueue = countQueue.then(async () => {
       const mini = await noteThumb(item);
       art.querySelector(".plain")?.replaceWith(mini);
@@ -545,7 +559,7 @@ function addForm(section) {
 
 $("#fab").onclick = () => {
   const section = SECTION_OF[tab];
-  if (section === "notes") return openSheet(el("h2", "", "ماذا تضيف؟"), button("solid wide", "✎ مذكرة مكتوبة", () => noteEditor()), button("wide ghost", "📄 من ملف JSON", importJson));
+  if (section === "notes") return openSheet(el("h2", "", "ماذا تضيف؟"), button("solid wide", "✎ مذكرة مكتوبة", () => noteEditor()), button("wide ghost", "📄 من ملف HTML", () => importPage()));
   if (!isQuiz(section)) return addForm(section);
   const quiz = () => openEditor(section);
   openSheet(el("h2", "", "ماذا تضيف؟"), button("solid wide", "✎ اختبار تفاعلي", quiz), button("wide ghost", "📄 ملف PDF", () => addForm(section)));

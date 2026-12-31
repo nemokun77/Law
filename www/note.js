@@ -221,6 +221,7 @@ async function noteThumb(note) {
 }
 
 function openNote(note) {
+  if (note.format === "page") return openPage(note);
   const ticket = ++viewerTicket;
   viewerCleanup?.();
   const view = $("#viewer"), stage = el("div", "stage book-pages"), pill = el("div", "readpill"), toc = el("div", "toc");
@@ -311,146 +312,95 @@ function shrinkPicture(file) {
   });
 }
 
-// ملف JSON يتحول إلى مذكرة جاهزة للمراجعة في المحرر
-const JSON_TYPES = {
-  question: "h4", "سؤال": "h4", title: "h1", "عنوان رئيسي": "h1", heading: "h2", "عنوان": "h2", subheading: "h3", "عنوان فرعي": "h3",
-  text: "p", "نص": "p", list: "ul", "نقاط": "ul", numbered: "ol", "ترقيم": "ol", table: "table", "جدول": "table",
-  definition: "def", "تعريف": "def", law: "law", "مادة": "law", exam: "exam", "مهم": "exam", note: "note", "ملاحظة": "note",
-  summary: "sum", "خلاصة": "sum", frame: "frame", "إطار": "frame", double: "double", "إطار مزدوج": "double",
-  separator: "star", "زخرفة": "star", pagebreak: "break", "صفحة جديدة": "break",
-};
-function jsonToHtml(blocks) {
-  const box = document.createElement("div");
-  const list = (value) => (Array.isArray(value) ? value : []);
-  const add = (kind, item, text) => {
-    let node;
-    if (kind === "star" || kind === "break") node = el("hr", kind);
-    else if (kind === "ul" || kind === "ol") {
-      node = el(kind);
-      node.append(...list(item.items).map((x) => el("li", "", String(x?.text ?? x))));
-    } else if (kind === "table") {
-      node = el("table");
-      const body = el("tbody");
-      list(item.rows).forEach((cells, r) => {
-        const row = el("tr");
-        row.append(...list(cells).map((x) => el(r ? "td" : "th", "", String(x))));
-        body.append(row);
-      });
-      node.append(body);
-    } else {
-      node = ["h1", "h2", "h3", "h4", "p"].includes(kind) ? el(kind) : el("blockquote", kind);
-      text.split("\n").forEach((line, n) => node.append(...(n ? [el("br"), line] : [line])));
-    }
-    if (node.tagName === "HR" || node.textContent.trim()) box.append(node);
-  };
-  // يقبل أي شكل: كل نص داخل الملف يظهر في المذكرة
-  const META = new Set("type id style color align level page pages pageNumber page_number number order index format lang language version created date".split(" "));
-  const HEADS = ["heading", "title", "subtitle", "header", "name", "chapter", "section"];
-  const BODY = ["text", "content", "body", "value", "paragraph", "description", "answer"];
-  // أسماء عربية ومختصرة للمفاتيح المعروفة
-  const ALIAS = { "عنوان": "title", "العنوان": "title", "السؤال": "question", "سؤال": "question", q: "question",
-    "الإجابة": "answer", "الاجابة": "answer", "إجابة": "answer", a: "answer", "المحتوى": "content", "النص": "text", "نص": "text", "الشرح": "content" };
-  const walk = (block, top) => {
-    if (typeof block === "string" || typeof block === "number") return add("p", {}, String(block));
-    if (Array.isArray(block)) return block.forEach((x) => walk(x));
-    if (!block || typeof block !== "object") return;
-    block = Object.fromEntries(Object.entries(block).map(([key, value]) => [ALIAS[key.trim()] || key, value]));
-    const name = String(block.type || "").trim().toLowerCase();
-    const kind = JSON_TYPES[name] || (block.rows ? "table" : block.items ? "ul" : "p");
-    // بيانات وصفية تُتجاهل فقط إن كانت قيمة مفردة، لا قائمة نصوص
-    const used = new Set([...META].filter((key) => typeof block[key] !== "object"));
-    if (kind === "star" || kind === "break") add(kind, block, "");
-    if (top) used.add("title");
-    if (block.question != null && typeof block.question !== "object") { add("h4", block, String(block.question)); used.add("question"); }
-    HEADS.forEach((key) => {
-      if (used.has(key) || typeof block[key] !== "string") return;
-      add(kind !== "p" && !["ul", "ol", "table"].includes(kind) && BODY.every((b) => block[b] == null) ? kind : "h2", block, block[key]);
-      used.add(key);
-    });
-    if (kind === "table") { add(kind, { rows: [...(block.headers ? [block.headers] : []), ...list(block.rows)] }, ""); used.add("rows").add("headers"); }
-    if ((kind === "ul" || kind === "ol") && block.items) { add(kind, block, ""); used.add("items"); }
-    Object.entries(block).forEach(([key, value]) => {
-      if (used.has(key) || value == null || typeof value === "boolean") return;
-      if (BODY.includes(key) && typeof value !== "object") return add(key === "answer" ? "p" : kind, block, String(value));
-      // المفتاح العربي يعتبر عنواناً لما تحته
-      if (/[\u0600-\u06FF]/.test(key)) add("h2", block, key);
-      walk(value);
-    });
-  };
-  walk(blocks, true);
-  return box.innerHTML;
+/* ===== مذكرة من ملف HTML: تُعرض بتصميمها كما هو ===== */
+const PAGE_LIMIT = 900000;
+async function decodeText(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (bytes[0] === 255 && bytes[1] === 254) return new TextDecoder("utf-16le").decode(bytes);
+  if (bytes[0] === 254 && bytes[1] === 255) return new TextDecoder("utf-16be").decode(bytes);
+  try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
+  catch { return new TextDecoder("windows-1256").decode(bytes); }
+}
+// يبقى التصميم كاملاً، وتُزال السكربتات والروابط فقط
+function cleanPage(html) {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  doc.querySelectorAll("script,iframe,object,embed,base,meta[http-equiv],meta[charset]").forEach((n) => n.remove());
+  doc.querySelectorAll("*").forEach((n) => [...n.attributes].forEach((a) => (/^on/i.test(a.name) || a.name === "href" && n.tagName !== "LINK") && n.removeAttribute(a.name)));
+  return "<!doctype html>" + doc.documentElement.outerHTML;
+}
+// إطار معزول: لا يعمل داخله أي سكربت
+function pageFrame(html) {
+  const frame = el("iframe", "pageframe");
+  frame.setAttribute("sandbox", "allow-same-origin");
+  const guard = "<style>*{-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important}img{max-width:100%}</style>";
+  frame.srcdoc = html.replace(/<\/head>/i, () => guard + "</head>");
+  return frame;
+}
+// يصغّر التصميم العريض ليناسب الشاشة
+function fitFrame(frame, zoom = 1) {
+  const root = frame.contentDocument?.documentElement;
+  if (!root || !frame.clientWidth) return;
+  root.style.zoom = 1;
+  root.style.zoom = Math.min(1, frame.clientWidth / Math.max(root.scrollWidth, frame.contentDocument.body.scrollWidth)) * zoom;
 }
 
-// يصلح الأخطاء الشائعة: نص حول الملف، فواصل زائدة، أسطر داخل النص، علامات تنصيص مائلة
-function parseJson(raw) {
-  const start = raw.search(/[[{]/), end = Math.max(raw.lastIndexOf("}"), raw.lastIndexOf("]"));
-  if (start < 0 || end < start) throw new Error("لم أجد JSON داخل الملف");
-  const text = raw.slice(start, end + 1);
-  const repair = (value) => value
-    .replace(/"(?:[^"\\]|\\.)*"/g, (part) => part.replace(/\r?\n/g, "\\n").replace(/\t/g, " "))
-    .replace(/,(\s*[}\]])/g, "$1");
-  for (const attempt of [text, repair(text), repair(text.replace(/[“”„]/g, '"'))]) {
-    try { return JSON.parse(attempt); } catch {}
-  }
-  throw new Error("الملف ليس JSON صحيحاً، تأكد من الأقواس وعلامات التنصيص");
+function openPage(note) {
+  viewerTicket++;
+  viewerCleanup?.();
+  const view = $("#viewer"), stage = el("div", "stage pagestage"), frame = pageFrame(note.body), mark = el("div", "mark"), pill = el("div", "readpill");
+  let zoom = 1;
+  const resize = (by) => () => { zoom = Math.min(3, Math.max(1, zoom + by)); fitFrame(frame, zoom); };
+  const fit = () => fitFrame(frame, zoom);
+  frame.onload = fit;
+  mark.innerHTML = SCALES;
+  mark.append(el("b", "", "قانوني"));
+  pill.append(button("", "✕", closeSheet), button("", "－", resize(-0.25)), button("", "＋", resize(0.25)));
+  stage.append(frame);
+  view.classList.add("reading");
+  view.replaceChildren(stage, mark, pill);
+  view.hidden = false;
+  addEventListener("resize", fit);
+  viewerCleanup = () => { removeEventListener("resize", fit); view.classList.remove("reading"); };
+  pushLayer();
 }
-function noteFromJson(raw, name) {
-  if (!raw.trim()) throw new Error("الملف أو خانة اللصق فارغة");
-  // نص عادي بدون أقواس JSON يتحول إلى مذكرة مباشرة
-  if (!/^\s*(```(json)?\s*)?[[{]/.test(raw) && !/[{[]\s*["“{]/.test(raw)) {
-    return { title: name || "مذكرة جديدة", body: textToHtml(fixCopied(raw)), format: "html" };
-  }
-  const data = parseJson(raw);
-  const body = jsonToHtml(data);
-  if (!body) throw new Error("الملف لا يحتوي على أي نص، تأكد أنك اخترت ملف المذكرة");
-  return { title: String(data.title || data["عنوان"] || data["العنوان"] || name || "مذكرة جديدة").slice(0, 120), body, format: "html" };
-}
-async function readJson(file) {
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const encoding = bytes[0] === 255 && bytes[1] === 254 ? "utf-16le" : bytes[0] === 254 && bytes[1] === 255 ? "utf-16be" : "utf-8";
-  return noteFromJson(new TextDecoder(encoding).decode(bytes), file.name.replace(/\.(json|txt)$/i, ""));
-}
-const JSON_SAMPLE = {
-  title: "الجنسية",
-  blocks: [
-    { type: "question", text: "س: أشرح في مبدأ حرية الدولة في تنظيم جنسيتها؟" },
-    { type: "text", text: "الجنسية هي أداة تحديد عنصر الشعب في الدولة." },
-    { type: "heading", text: "النتائج المترتبة على المبدأ:" },
-    { type: "numbered", items: ["احترام تشريعات الدول الأخرى.", "لا يتصور تنازع القوانين في الجنسية."] },
-    { type: "definition", text: "الجنسية: رابطة قانونية وسياسية بين الفرد والدولة." },
-    { type: "table", rows: [["الحالة", "المدة"], ["الغش", "عشر سنوات"]] },
-    { type: "pagebreak" },
-    { type: "summary", text: "حرية الدولة ليست مطلقة." },
-  ],
-};
-function importJson() {
-  const input = el("input", "input"), area = el("textarea", "input"), problem = el("p", "answer");
-  // بدون accept: بعض هواتف أندرويد تمنع اختيار ملفات json
-  input.type = "file";
-  Object.assign(area, { rows: 5, placeholder: "أو الصق محتوى الملف هنا", dir: "auto" });
+
+// استيراد ملف HTML جديد، أو استبدال ملف مذكرة موجودة
+function importPage(note) {
+  const level = { year: profile.year, term: profile.term };
+  const input = el("input", "input"), title = el("input", "input"), problem = el("p", "answer");
+  Object.assign(input, { type: "file" });
+  Object.assign(title, { placeholder: "اسم المذكرة", value: note?.title || "", maxLength: 120 });
   problem.hidden = true;
-  const open = async (make) => {
-    try {
-      const note = await make();
-      if (new Blob([note.body]).size > 900000) throw new Error("المذكرة كبيرة جداً، قسّمها");
-      noteEditor(null, note);
-      dirty = true;
-      toast("راجع المذكرة ثم اضغط نشر");
-    } catch (e) {
-      // الخطأ يبقى ظاهراً داخل النافذة
-      problem.hidden = false;
-      problem.textContent = "⚠️ " + (e.message || "تعذر قراءة الملف");
-    }
-  };
-  input.onchange = () => {
+  let body = "";
+  const fail = (message) => { problem.hidden = false; problem.textContent = "⚠️ " + message; };
+  input.onchange = async () => {
+    body = "";
+    problem.hidden = true;
     const file = input.files[0];
-    if (file) open(() => readJson(file)).finally(() => (input.value = ""));
+    if (!file) return;
+    try {
+      const raw = await decodeText(file);
+      if (!/<[a-z!]/i.test(raw)) return fail("هذا ليس ملف HTML");
+      const clean = cleanPage(raw);
+      if (new Blob([clean]).size > PAGE_LIMIT) return fail("الملف أكبر من 900 كيلوبايت، صغّر الصور أو قسّمه");
+      body = clean;
+      if (!title.value) title.value = file.name.replace(/\.html?$/i, "");
+    } catch { fail("تعذر قراءة الملف"); }
   };
-  const copy = button("wide ghost", "📋 نسخ مثال لشكل الملف", async () => {
-    try { await navigator.clipboard.writeText(JSON.stringify(JSON_SAMPLE, null, 2)); toast("تم النسخ"); } catch { toast("تعذر النسخ"); }
-  });
-  openSheet(el("h2", "", "مذكرة من ملف JSON"), input, area,
-    button("solid wide", "تحويل النص الملصوق", () => open(() => noteFromJson(area.value, ""))), problem, copy);
+  const data = () => ({ title: title.value.trim(), body, format: "page" });
+  const save = (published) => async (e) => {
+    if (!body) return fail("اختر ملف HTML أولاً");
+    if (!data().title) return fail("اكتب اسم المذكرة");
+    e.target.disabled = true;
+    try {
+      await db.set(`${levelPath("notes", level)}/${note?.id || "h" + Date.now()}`, { ...data(), created: note?.created || Date.now(), published });
+    } catch { e.target.disabled = false; return fail("تعذر الحفظ، تأكد من الإنترنت"); }
+    closeSheet();
+    toast(`${published ? "نُشرت" : "حُفظت كمسودة"} · ${levelName(level)}`);
+    renderSection("notes", true);
+  };
+  openSheet(el("h2", "", note ? "استبدال ملف المذكرة" : "مذكرة من ملف HTML"), input, title, problem,
+    button("solid wide", "نشر", save(true)), button("wide ghost", "حفظ كمسودة", save(false)));
 }
 
 function noteEditor(note, seed) {
@@ -627,7 +577,7 @@ function showNote(section, level, note) {
   const done = (message) => { closeSheet(); toast(message); renderSection(section, true); };
   openSheet(el("h2", "", note.title), el("p", "mute", live ? "مذكرة منشورة" : "مسودة"),
     button("solid wide", "📖 قراءة", () => { $("#sheet").classList.remove("open"); $("#shade").hidden = true; read(); }),
-    button("wide ghost", "✎ تعديل", () => noteEditor(note)),
+    note.format === "page" ? button("wide ghost", "⟳ استبدال الملف", () => importPage(note)) : button("wide ghost", "✎ تعديل", () => noteEditor(note)),
     button("wide ghost", live ? "إخفاء عن الطلاب" : "نشر للطلاب", act(async () => { await db.set(path, { ...data, published: !live }); done(live ? "أُخفيت" : "نُشرت"); })),
     button("wide ghost", "🗑 حذف", act(async () => {
       if (!confirm(`حذف "${note.title}" نهائياً؟`)) return;

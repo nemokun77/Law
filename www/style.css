@@ -472,3 +472,11 @@ button.xcard{width:100%;text-align:start}
 /* الصورة المصغرة = الصفحة الأولى */
 .shelfbook .mini{position:absolute;top:0;right:0;width:360px;height:480px;direction:rtl;text-align:right;pointer-events:none;overflow:hidden}
 .shelfbook .state{z-index:2}
+
+/* مذكرة HTML */
+#viewer.reading .stage.pagestage{flex:1;display:flex;padding:0;background:#fff;overflow:hidden}
+.pageframe{flex:1;width:100%;height:100%;border:0;background:#fff}
+#viewer>.mark{position:absolute;inset:0;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#2f7fd0;opacity:.13;pointer-events:none;font-family:NoteBody,"Noto Sans Arabic",sans-serif}
+#viewer>.mark svg{width:72%;max-width:390px;height:auto;aspect-ratio:200/170;flex:none}
+#viewer>.mark b{font-size:min(14vw,66px)}
+.shelfbook iframe.mini{position:absolute;top:0;right:0;width:390px;border:0;pointer-events:none}

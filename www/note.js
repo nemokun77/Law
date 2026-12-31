@@ -298,30 +298,85 @@ function shrinkPicture(file) {
   });
 }
 
-// ملف TXT يتحول إلى مذكرة جاهزة للمراجعة في المحرر
-async function readText(file) {
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  if (bytes[0] === 255 && bytes[1] === 254) return new TextDecoder("utf-16le").decode(bytes);
-  if (bytes[0] === 254 && bytes[1] === 255) return new TextDecoder("utf-16be").decode(bytes);
-  try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
-  catch { return new TextDecoder("windows-1256").decode(bytes); }
+// ملف JSON يتحول إلى مذكرة جاهزة للمراجعة في المحرر
+const JSON_TYPES = {
+  question: "h4", "سؤال": "h4", title: "h1", "عنوان رئيسي": "h1", heading: "h2", "عنوان": "h2", subheading: "h3", "عنوان فرعي": "h3",
+  text: "p", "نص": "p", list: "ul", "نقاط": "ul", numbered: "ol", "ترقيم": "ol", table: "table", "جدول": "table",
+  definition: "def", "تعريف": "def", law: "law", "مادة": "law", exam: "exam", "مهم": "exam", note: "note", "ملاحظة": "note",
+  summary: "sum", "خلاصة": "sum", frame: "frame", "إطار": "frame", double: "double", "إطار مزدوج": "double",
+  separator: "star", "زخرفة": "star", pagebreak: "break", "صفحة جديدة": "break",
+};
+function jsonToHtml(blocks) {
+  const box = document.createElement("div");
+  blocks.forEach((block, i) => {
+    const item = typeof block === "string" ? { type: "text", text: block } : block || {};
+    const kind = JSON_TYPES[String(item.type || "text").trim().toLowerCase()];
+    if (!kind) throw new Error(`نوع غير معروف في العنصر ${i + 1}: ${item.type}`);
+    const list = (value) => (Array.isArray(value) ? value : []);
+    const text = String(item.text ?? "");
+    let node;
+    if (kind === "star" || kind === "break") node = el("hr", kind);
+    else if (kind === "ul" || kind === "ol") {
+      node = el(kind);
+      node.append(...list(item.items).map((x) => el("li", "", String(x))));
+    } else if (kind === "table") {
+      node = el("table");
+      const body = el("tbody");
+      list(item.rows).forEach((cells, r) => {
+        const row = el("tr");
+        row.append(...list(cells).map((x) => el(r ? "td" : "th", "", String(x))));
+        body.append(row);
+      });
+      node.append(body);
+    } else {
+      node = ["h1", "h2", "h3", "h4", "p"].includes(kind) ? el(kind) : el("blockquote", kind);
+      text.split("\n").forEach((line, n) => node.append(...(n ? [el("br"), line] : [line])));
+    }
+    if (node.tagName === "HR" || node.textContent.trim()) box.append(node);
+  });
+  return box.innerHTML;
 }
-function importText() {
+async function readJson(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const encoding = bytes[0] === 255 && bytes[1] === 254 ? "utf-16le" : bytes[0] === 254 && bytes[1] === 255 ? "utf-16be" : "utf-8";
+  // تُزال علامات ``` إن نُسخ الملف من مساعد ذكي
+  const data = JSON.parse(new TextDecoder(encoding).decode(bytes).trim().replace(/^```(json)?|```$/g, ""));
+  const blocks = Array.isArray(data) ? data : data?.blocks;
+  if (!Array.isArray(blocks) || !blocks.length) throw new Error("لا توجد عناصر داخل blocks");
+  return { title: String(data.title || file.name.replace(/\.json$/i, "")).slice(0, 120), body: jsonToHtml(blocks), format: "html" };
+}
+const JSON_SAMPLE = {
+  title: "الجنسية",
+  blocks: [
+    { type: "question", text: "س: أشرح في مبدأ حرية الدولة في تنظيم جنسيتها؟" },
+    { type: "text", text: "الجنسية هي أداة تحديد عنصر الشعب في الدولة." },
+    { type: "heading", text: "النتائج المترتبة على المبدأ:" },
+    { type: "numbered", items: ["احترام تشريعات الدول الأخرى.", "لا يتصور تنازع القوانين في الجنسية."] },
+    { type: "definition", text: "الجنسية: رابطة قانونية وسياسية بين الفرد والدولة." },
+    { type: "table", rows: [["الحالة", "المدة"], ["الغش", "عشر سنوات"]] },
+    { type: "pagebreak" },
+    { type: "summary", text: "حرية الدولة ليست مطلقة." },
+  ],
+};
+function importJson() {
   const input = el("input", "input");
-  Object.assign(input, { type: "file", accept: ".txt,text/plain" });
+  Object.assign(input, { type: "file", accept: ".json,application/json" });
   input.onchange = async () => {
     const file = input.files[0];
     if (!file) return;
-    if (file.size > 400000) return toast("الملف كبير جداً، قسّمه إلى أكثر من مذكرة");
+    if (file.size > 600000) return toast("الملف كبير جداً، قسّمه إلى أكثر من مذكرة");
     try {
-      const text = fixCopied((await readText(file)).replace(/\r\n?/g, "\n"));
-      if (!text.trim()) return toast("الملف فارغ");
-      noteEditor(null, { title: file.name.replace(/\.txt$/i, ""), body: textToHtml(text), format: "html" });
+      noteEditor(null, await readJson(file));
       dirty = true;
       toast("راجع المذكرة ثم اضغط نشر");
-    } catch { toast("تعذر قراءة الملف"); }
+    } catch (e) {
+      toast(e instanceof SyntaxError ? "الملف ليس JSON صحيحاً" : e.message || "تعذر قراءة الملف");
+    }
   };
-  openSheet(el("h2", "", "مذكرة من ملف TXT"), el("p", "mute", "السطر الذي يبدأ بـ «س:» يصبح مربع سؤال، و«أولاً:» يصبح عنواناً."), input);
+  const copy = button("wide ghost", "📋 نسخ مثال لشكل الملف", async () => {
+    try { await navigator.clipboard.writeText(JSON.stringify(JSON_SAMPLE, null, 2)); toast("تم النسخ"); } catch { toast("تعذر النسخ"); }
+  });
+  openSheet(el("h2", "", "مذكرة من ملف JSON"), el("p", "mute", "الملف فيه title وقائمة blocks، ولكل عنصر type و text."), input, copy);
 }
 
 function noteEditor(note, seed) {

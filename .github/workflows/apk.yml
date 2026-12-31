@@ -46,7 +46,7 @@ jobs:
           npx cap add android
           cp app-assets/google-services.json android/app/
           sed -i 's/^ext {/ext {\n    rgcfaIncludeGoogle = true/' android/variables.gradle
-          sed -i 's/versionCode 1$/versionCode 10/; s/versionName "1.0"/versionName "10.0"/' android/app/build.gradle
+          sed -i 's/versionCode 1$/versionCode 11/; s/versionName "1.0"/versionName "11.0"/' android/app/build.gradle
           sed -i 's|<uses-permission android:name="android.permission.INTERNET" />|&\n    <uses-permission android:name="android.permission.VIBRATE" />\n    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />\n    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />|' android/app/src/main/AndroidManifest.xml
           sed -i 's|<application|<application android:requestLegacyExternalStorage="true"|' android/app/src/main/AndroidManifest.xml
           cp -r app-assets/res/. android/app/src/main/res/

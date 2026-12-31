@@ -143,22 +143,17 @@ async function renderSection(section, force = false) {
 function drawSection(box, section, level, all, force) {
   const [head, word, note] = SECTIONS[section];
   const items = all.filter((i) => (isAdmin || i.published !== false) && (i.questions || i.chunks || i.answer || i.body));
-  const sign = JSON.stringify([section, level, isAdmin, items.map((i) => [i.id, i.title, i.questions?.length, i.kind, i.examYear, i.published, i.body, section === "notes" && savedNotes(levelPath(section, level)).some((n) => n.id === i.id)])]);
+  const sign = JSON.stringify([section, level, isAdmin, items.map((i) => [i.id, i.title, i.questions?.length, i.kind, i.examYear, i.published, i.body, i.cover?.length, i.pages, store.get("saved:" + i.id), section === "notes" && savedNotes(levelPath(section, level)).some((n) => n.id === i.id)])]);
   if (!force && box.dataset.sign === sign) return;
   box.dataset.sign = sign;
   box.replaceChildren(heading(head, items.length ? items.length + " عنصر" : ""), el("p", "mute", note));
   if (!items.length) return box.append(emptyBox(`لا توجد ${word} بعد`, `الفرقة ${YEARS[level.year]} · الترم ${TERMS[level.term]}`));
-  const list = el("div", section === "books" ? "books" : "grid");
+  const shelf = section === "books" || section === "notes";
+  const list = el("div", shelf ? "shelf" : "grid");
   const add = (shown) => list.replaceChildren(...shown.map((item, i) => {
     const open = () => (item.body ? showNote(section, level, item) : !item.questions ? openItem(section, level, item) : isAdmin ? manageQuiz(section, level, item) : takeExam(item, section));
-    if (section === "books") {
-      const b = button("book", "", open), cover = el("div", "cover");
-      cover.append(el("span", "small", "وزارة"), el("h3", "", item.title), el("span", "small", store.get("saved:" + item.id) ? "✓ محفوظ" : "PDF"));
-      b.append(cover);
-      return b;
-    }
+    if (shelf) return coverCard(section, level, item, open);
     let sub = store.get("saved:" + item.id) ? "PDF · ✓ محفوظ" : item.answer ? "سؤال وإجابة" : "PDF";
-    if (item.body) sub = item.published === false ? "○ مسودة" : savedNotes(levelPath(section, level)).some((n) => n.id === item.id) ? "✓ محفوظة في التطبيق" : "⬇ اضغط للتنزيل";
     if (item.questions) {
       const best = store.get(`score:${user.uid}:${item.id}`);
       sub = [item.published === false && "○ مسودة", item.examYear, `${item.questions.length} سؤال`, item.minutes && `${item.minutes} دقيقة`, best !== null && `أفضل ${best}%`].filter(Boolean).join(" · ");
@@ -177,6 +172,65 @@ function drawSection(box, section, level, all, force) {
   }
   add(items);
   box.append(list);
+}
+
+/* ===== الأغلفة ===== */
+const safeCover = (value) => (typeof value === "string" && value.startsWith("data:image/jpeg;base64,") ? value : "");
+function coverCard(section, level, item, open) {
+  const card = button("shelfbook", "", open), art = el("div", "art");
+  const local = store.get("cover:" + item.id) || {};
+  const image = safeCover(item.cover) || safeCover(local.cover);
+  const pages = item.pages || local.pages;
+  const info = el("span", "pages", pages ? `${pages} صفحة` : item.body ? "..." : "PDF");
+  if (image) {
+    const img = el("img");
+    img.src = image;
+    art.append(img);
+  } else {
+    const plain = el("div", item.body ? "plain note" : "plain");
+    plain.innerHTML = SCALES;
+    plain.append(el("h3", "", item.title), el("small", "", "قانوني"));
+    art.append(plain);
+  }
+  const saved = item.body ? savedNotes(levelPath(section, level)).some((n) => n.id === item.id) : store.get("saved:" + item.id);
+  const state = item.published === false ? "مسودة" : saved ? "✓ محفوظ" : "⬇ تنزيل";
+  art.append(el("span", "state", state));
+  card.append(art, el("strong", "", item.title), info);
+  if (item.body) countQueue = countQueue.then(async () => { info.textContent = `${await countPages(item)} صفحة`; }).catch(() => {});
+  return card;
+}
+let countQueue = Promise.resolve();
+
+// غلاف الملف = صورة صفحته الأولى
+async function pdfCover(data) {
+  const lib = window.pdfjsLib;
+  if (!lib) return {};
+  try {
+    lib.GlobalWorkerOptions.workerSrc = "vendor/pdf.worker.min.js";
+    const task = lib.getDocument({ data: toBytes(data), cMapUrl: "vendor/cmaps/", cMapPacked: true, standardFontDataUrl: "vendor/standard_fonts/" });
+    const pdf = await task.promise, page = await pdf.getPage(1);
+    const viewport = page.getViewport({ scale: 360 / page.getViewport({ scale: 1 }).width });
+    const canvas = el("canvas");
+    canvas.dir = "ltr";
+    canvas.width = viewport.width;
+    canvas.height = viewport.height;
+    const paint = canvas.getContext("2d");
+    paint.direction = "ltr";
+    paint.fillStyle = "#fff";
+    paint.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({ canvasContext: paint, viewport }).promise;
+    const result = { cover: canvas.toDataURL("image/jpeg", 0.72), pages: pdf.numPages };
+    task.destroy();
+    return result;
+  } catch { return {}; }
+}
+// للملفات المرفوعة قبل الأغلفة: يُصنع الغلاف عند أول فتح
+async function fillCover(path, item, data) {
+  if (item.cover || store.get("cover:" + item.id)) return;
+  const made = await pdfCover(data);
+  if (!made.cover) return;
+  store.set("cover:" + item.id, made);
+  if (isAdmin) { const { id, ...rest } = item; await db.set(path, { ...rest, ...made }).catch(() => {}); }
 }
 
 /* ===== الملفات ===== */
@@ -271,6 +325,7 @@ function openItem(section, level, item) {
       try {
         const data = await loadFile(path, item, (p) => { fill.style.width = p + "%"; status.textContent = `جارٍ التنزيل ${p}%`; });
         info();
+        await fillCover(path, item, data);
         // تُحفظ نسخة الهاتف عند أول تحميل، أو عند الضغط على «تنزيل»
         if (native && (first || always)) toast((await exportToPhone(item, data)) ? "حُفظ في التطبيق وفي المستندات/قانوني" : "حُفظ في التطبيق، وتعذر حفظ نسخة في الهاتف");
         await then(data);
@@ -435,7 +490,7 @@ function addForm(section) {
     let uploaded = 0;
     try {
       const data = await readBase64(picked);
-      const item = { title: name, created: Date.now(), size: picked.size, chunks: Math.ceil(data.length / CHUNK),
+      const item = { ...(await pdfCover(data)), title: name, created: Date.now(), size: picked.size, chunks: Math.ceil(data.length / CHUNK),
         ...(section === "exams" ? { kind: kind.dataset.value, examYear: examYear.value.trim() } : {}) };
       for (let i = 0; i < item.chunks; i++) {
         save.textContent = `جارٍ الرفع ${Math.round((i / item.chunks) * 100)}%`;

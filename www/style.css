@@ -395,16 +395,17 @@ button.xcard{width:100%;text-align:start}
 .doc img{display:block;max-width:100%;height:auto;margin:.5em auto;border-radius:8px}
 .doc hr:not([class]){border:0;border-top:2px solid #1f55a5;margin:.8em 0}
 
-/* القارئ بنظام الصفحات */
-#viewer.reading{background:#e9e9ee;transition:none}
-#viewer.reading .stage.book-pages{direction:rtl;display:flex;padding:0;background:transparent;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none;text-align:right;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-.book-pages .slot{box-sizing:border-box;flex:0 0 100%;height:100%;padding:8px;scroll-snap-align:start;scroll-snap-stop:always}
-.book-pages .paper{box-sizing:border-box;position:relative;display:flex;flex-direction:column;max-width:680px;height:100%;margin:0 auto;padding:8px 12px 2px;background:#fff;border:6px double #1f55a5;box-shadow:0 6px 24px #0000002a}
+/* القارئ: صفحات رأسية تملأ الشاشة */
+#viewer.reading{background:#8b8b93;transition:none}
+#viewer.reading .stage.book-pages{direction:rtl;display:block;position:relative;flex:1;padding:0;background:transparent;overflow-x:hidden;overflow-y:auto;text-align:right;scrollbar-width:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.book-pages .slot{box-sizing:border-box;width:100%;height:100%;margin-bottom:8px;overflow:hidden}
+.book-pages .slot:last-child{margin-bottom:0}
+.book-pages .paper{box-sizing:border-box;position:relative;display:flex;flex-direction:column;width:100%;height:100%;overflow:hidden;padding:8px 12px 2px;background:#fff;border:6px double #1f55a5}
 .book-pages .pbody{position:relative;z-index:1;flex:1;min-height:0;overflow:hidden;display:flow-root}
-.book-pages .pbody.tall{overflow-y:auto}
 .book-pages .pbody img{max-height:42vh}
 .book-pages .pbody>:first-child{margin-top:0}
 .book-pages .pbody>p.cont{text-align-last:justify}
+.book-pages.measure{position:fixed;top:0;left:0;direction:rtl;visibility:hidden;pointer-events:none;overflow:hidden;z-index:-1;text-align:right}
 .pnum{position:relative;z-index:1;text-align:center;font-size:.85em;font-weight:800;line-height:1.8;color:#000;font-family:NoteBody,sans-serif}
 .paper .mark{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#2f7fd0;opacity:.14;pointer-events:none;font-family:NoteBody,"Noto Sans Arabic",sans-serif}
 .paper .mark svg{flex:none;width:72%;max-width:390px;height:auto;aspect-ratio:200/170}
@@ -421,20 +422,43 @@ button.xcard{width:100%;text-align:start}
 #viewer.night{background:#0d0d10}#viewer.night .paper{filter:invert(.92) hue-rotate(180deg)}
 #viewer.night .doc img{filter:invert(1) hue-rotate(180deg)}
 
-#editorBody .dochandle{position:sticky;top:0;z-index:4;margin:0 -16px;padding:8px 10px 2px;background:#fff;border-bottom:1px solid #d9d9e0;box-shadow:0 4px 12px #0000000f}
-.docbar{display:flex;align-items:center;gap:8px}
-.docbar button,.docfoot button{flex:none;min-width:38px;padding:9px 12px;border:1px solid #d4d4dc;border-radius:12px;background:#fff;font:inherit;font-size:.8rem;font-weight:700}
-.docbar .publish{background:#1f55a5;border-color:#1f55a5;color:#fff;padding-inline:18px}
-.doctitle{flex:1;min-width:0;border:0;border-bottom:2px solid transparent;padding:8px 4px;font:inherit;font-weight:800;text-align:right;background:transparent;outline:0}
+/* ===== محرر المذكرة ===== */
+#editor.screen:has(.writer){padding:0;max-width:920px}
+.writer{display:flex;flex-direction:column;min-height:calc(100dvh - var(--top))}
+.wbar{position:sticky;top:0;z-index:4;background:#fff;border-bottom:1px solid #dcdce2;padding:8px 10px}
+.wtitle,.wactions{display:flex;align-items:center;gap:8px}
+.wactions{margin-top:8px}
+.wbar button{flex:none;min-width:40px;height:38px;padding:0 12px;border:0;border-radius:12px;background:#eef0f4;font:inherit;font-size:.78rem;font-weight:700}
+.wbar .publish{background:#1f55a5;color:#fff;padding:0 20px}
+.doctitle{flex:1;min-width:0;height:38px;border:1.5px solid #dcdce2;border-radius:12px;padding:0 12px;font:inherit;font-weight:800;text-align:right;outline:0;background:#fff}
 .doctitle:focus{border-color:#1f55a5}
-.ribbon .tools{display:flex;flex-wrap:nowrap;margin:0;gap:4px;overflow-x:auto;padding:4px 0;scrollbar-width:none}
-.tools button{flex:none;min-width:38px;height:36px;padding:0 10px;border:0;border-radius:9px;background:#f0f1f5;font:inherit;font-size:.74rem;font-weight:700}
-.tools button:active{background:#d7e3f7}
-.tools .bold{font-weight:900;font-size:1rem}.tools .under{text-decoration:underline;font-size:.95rem}.tools .ital{font-style:italic;font-size:.95rem}.tools .swatch{font-size:1.05rem;font-weight:900;text-decoration:underline 3px}
-.tools .red{color:#c10f18}.tools .navy{color:#1f55a5}.tools .blue{color:#1f6fc0}.tools .green{color:#1e8a4c}
-.docsheet{margin:12px -8px 0;background:#fff;border:1px solid #dcdce2;border-radius:6px;box-shadow:0 2px 14px #0000001a}
-.docsheet .doc{min-height:58vh;padding:22px 18px 40px;outline:0;font-size:17px}
-.docsheet .doc:has(> p:only-child > br:only-child)::before{content:attr(data-hint);float:right;width:100%;margin-bottom:-2em;color:#9a9aa6;pointer-events:none}
-.docfoot{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:10px}
-.docstatus{font-size:.72rem;color:#777}
-.dochead h1,.doc h1,.doc h2,.doc h3,.doc h4{text-shadow:none}
+.docstatus{flex:1;min-width:0;font-size:.68rem;color:#777;text-align:center;white-space:nowrap;overflow:hidden}
+.wsheet{flex:1;display:flex;flex-direction:column;margin:10px 8px;background:#fff;border:6px double #1f55a5}
+.wsheet .doc{flex:1;min-height:40vh;padding:14px 12px 40px;outline:0;font-size:17px}
+.wsheet .doc:has(> p:only-child > br:only-child)::before{content:attr(data-hint);float:right;width:100%;margin-bottom:-2em;color:#9a9aa6;font-weight:500;pointer-events:none}
+.wsheet .doc hr.break{border:0;border-top:2px dashed #999;margin:1em 0;text-align:center}
+.wsheet .doc hr.break::after{content:"صفحة جديدة";position:relative;top:-.9em;background:#fff;padding:0 10px;font-size:.7rem;color:#888}
+.wdock{position:sticky;bottom:0;z-index:4;background:#fff;border-top:1px solid #dcdce2;box-shadow:0 -6px 18px #0000001a;padding:6px 8px calc(8px + var(--bot))}
+.wtabs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;background:#eef0f4;border-radius:14px;padding:4px}
+.wtabs button{height:34px;border:0;border-radius:10px;background:transparent;font:inherit;font-size:.72rem;font-weight:800}
+.wtabs button.on{background:#1f55a5;color:#fff}
+.wpanel{display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:6px;margin-top:8px;max-height:132px;overflow-y:auto}
+.wpanel button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;height:60px;border:1px solid #e0e0e7;border-radius:14px;background:#fff;font:inherit;color:#15151a}
+.wpanel button:active{background:#dbe7fa}
+.wpanel i{font-style:normal;font-size:1.15rem;font-weight:900;line-height:1.2}
+.wpanel span{font-size:.62rem;font-weight:700;white-space:nowrap}
+.wpanel .red{color:#c10f18}.wpanel .navy{color:#1f55a5}.wpanel .blue{color:#2b78c5}.wpanel .green{color:#1e8a4c}
+
+/* ===== رف الأغلفة ===== */
+.shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(150px,42vw),1fr));gap:18px 14px;margin-top:14px}
+.shelfbook{display:flex;flex-direction:column;gap:4px;min-width:0;padding:0;border:0;background:none;font:inherit;text-align:center;color:inherit}
+.shelfbook .art{position:relative;aspect-ratio:3/4;overflow:hidden;border-radius:6px 14px 14px 6px;background:#fff;border:1px solid #c9c9d1;border-inline-start:7px solid #17365d;box-shadow:0 10px 20px #0000002e}
+.shelfbook img{width:100%;height:100%;object-fit:cover;object-position:top}
+.shelfbook .plain{position:absolute;inset:6px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:8px;border:5px double #1f55a5;color:#1f55a5}
+.shelfbook .plain svg{width:56%;height:auto;aspect-ratio:200/170;flex:none}
+.shelfbook .plain h3{margin:0;font-size:.95rem;line-height:1.6;color:#0c0c0f;overflow:hidden;overflow-wrap:anywhere;text-shadow:none}
+.shelfbook .plain small{font-size:.7rem;font-weight:800}
+.shelfbook .state{position:absolute;top:6px;left:6px;padding:2px 8px;border-radius:99px;background:#000c;color:#fff;font-size:.6rem;font-weight:700}
+.shelfbook strong{font-size:.82rem;line-height:1.6;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.shelfbook .pages{font-size:.7rem;color:#777}
+.page>.shelf{grid-column:1/-1}

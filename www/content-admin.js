@@ -137,15 +137,15 @@ async function renderSection(section, force = false) {
 
 function drawSection(box, section, level, all, force) {
   const [head, word, note] = SECTIONS[section];
-  const items = all.filter((i) => (isAdmin || i.published !== false) && (i.questions || i.chunks || i.answer));
-  const sign = JSON.stringify([section, level, isAdmin, items.map((i) => [i.id, i.title, i.questions?.length, i.kind, i.examYear, i.published])]);
+  const items = all.filter((i) => (isAdmin || i.published !== false) && (i.questions || i.chunks || i.answer || i.body));
+  const sign = JSON.stringify([section, level, isAdmin, items.map((i) => [i.id, i.title, i.questions?.length, i.kind, i.examYear, i.published, i.body?.length, i.owner])]);
   if (!force && box.dataset.sign === sign) return;
   box.dataset.sign = sign;
   box.replaceChildren(heading(head, items.length ? items.length + " عنصر" : ""), el("p", "mute", note));
   if (!items.length) return box.append(emptyBox(`لا توجد ${word} بعد`, `الفرقة ${YEARS[level.year]} · الترم ${TERMS[level.term]}`));
   const list = el("div", section === "books" ? "books" : "grid");
   const add = (shown) => list.replaceChildren(...shown.map((item, i) => {
-    const open = () => (!item.questions ? openItem(section, level, item) : isAdmin ? manageQuiz(section, level, item) : takeExam(item, section));
+    const open = () => (item.body ? showNote(section, level, item) : !item.questions ? openItem(section, level, item) : isAdmin ? manageQuiz(section, level, item) : takeExam(item, section));
     if (section === "books") {
       const b = button("book", "", open), cover = el("div", "cover");
       cover.append(el("span", "small", "وزارة"), el("h3", "", item.title), el("span", "small", store.get("saved:" + item.id) ? "✓ محفوظ" : "PDF"));
@@ -153,6 +153,7 @@ function drawSection(box, section, level, all, force) {
       return b;
     }
     let sub = store.get("saved:" + item.id) ? "PDF · ✓ محفوظ" : item.answer ? "سؤال وإجابة" : "PDF";
+    if (item.body) sub = item.published === false ? "○ مسودة" : "مذكرة مكتوبة";
     if (item.questions) {
       const best = store.get(`score:${user.uid}:${item.id}`);
       sub = [item.published === false && "○ مسودة", item.examYear, `${item.questions.length} سؤال`, item.minutes && `${item.minutes} دقيقة`, best !== null && `أفضل ${best}%`].filter(Boolean).join(" · ");
@@ -452,6 +453,7 @@ function addForm(section) {
 
 $("#fab").onclick = () => {
   const section = SECTION_OF[tab];
+  if (section === "notes") return openSheet(el("h2", "", "ماذا تضيف؟"), button("solid wide", "✎ مذكرة مكتوبة", () => noteEditor()), button("wide ghost", "📄 ملف PDF", () => addForm(section)));
   if (!isQuiz(section)) return addForm(section);
   const quiz = () => openEditor(section);
   openSheet(el("h2", "", "ماذا تضيف؟"), button("solid wide", "✎ اختبار تفاعلي", quiz), button("wide ghost", "📄 ملف PDF", () => addForm(section)));

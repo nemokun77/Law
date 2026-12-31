@@ -33,12 +33,20 @@ jobs:
               cat /tmp/face.css >> www/style.css
             done
           done
+          for s in arabic latin; do
+            for f in "NoteBody noto-sans-arabic 700" "NoteHead cairo 800"; do
+              set -- $f
+              cp node_modules/@fontsource/$2/files/$2-$s-$3-normal.woff2 www/fonts/
+              range=U+0000-00FF; [ $s = arabic ] && range=U+0600-06FF,U+0750-077F,U+FB50-FDFF,U+FE70-FEFF
+              echo "@font-face{font-family:$1;font-weight:$3;src:url(fonts/$2-$s-$3-normal.woff2);unicode-range:$range}" >> www/style.css
+            done
+          done
       - name: Android project
         run: |
           npx cap add android
           cp app-assets/google-services.json android/app/
           sed -i 's/^ext {/ext {\n    rgcfaIncludeGoogle = true/' android/variables.gradle
-          sed -i 's/versionCode 1$/versionCode 7/; s/versionName "1.0"/versionName "7.0"/' android/app/build.gradle
+          sed -i 's/versionCode 1$/versionCode 8/; s/versionName "1.0"/versionName "8.0"/' android/app/build.gradle
           sed -i 's|<uses-permission android:name="android.permission.INTERNET" />|&\n    <uses-permission android:name="android.permission.VIBRATE" />\n    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />\n    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />|' android/app/src/main/AndroidManifest.xml
           sed -i 's|<application|<application android:requestLegacyExternalStorage="true"|' android/app/src/main/AndroidManifest.xml
           cp -r app-assets/res/. android/app/src/main/res/

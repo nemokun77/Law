@@ -308,17 +308,13 @@ const JSON_TYPES = {
 };
 function jsonToHtml(blocks) {
   const box = document.createElement("div");
-  blocks.forEach((block, i) => {
-    const item = typeof block === "string" ? { type: "text", text: block } : block || {};
-    const kind = JSON_TYPES[String(item.type || "text").trim().toLowerCase()];
-    if (!kind) throw new Error(`نوع غير معروف في العنصر ${i + 1}: ${item.type}`);
-    const list = (value) => (Array.isArray(value) ? value : []);
-    const text = String(item.text ?? "");
+  const list = (value) => (Array.isArray(value) ? value : []);
+  const add = (kind, item, text) => {
     let node;
     if (kind === "star" || kind === "break") node = el("hr", kind);
     else if (kind === "ul" || kind === "ol") {
       node = el(kind);
-      node.append(...list(item.items).map((x) => el("li", "", String(x))));
+      node.append(...list(item.items).map((x) => el("li", "", String(x?.text ?? x))));
     } else if (kind === "table") {
       node = el("table");
       const body = el("tbody");
@@ -333,17 +329,51 @@ function jsonToHtml(blocks) {
       text.split("\n").forEach((line, n) => node.append(...(n ? [el("br"), line] : [line])));
     }
     if (node.tagName === "HR" || node.textContent.trim()) box.append(node);
-  });
+  };
+  // يقبل أشكالاً مختلفة حتى لا يضيع أي نص
+  const walk = (block) => {
+    if (typeof block === "string" || typeof block === "number") return add("p", {}, String(block));
+    if (Array.isArray(block)) return block.forEach(walk);
+    if (!block) return;
+    const name = String(block.type || "").trim().toLowerCase();
+    const kind = JSON_TYPES[name] || (block.rows ? "table" : block.items ? "ul" : "p");
+    const body = block.text ?? block.content ?? block.body ?? block.answer;
+    if (block.question) add("h4", block, String(block.question));
+    if (block.heading || (block.title && kind !== "h1")) add("h2", block, String(block.heading || block.title));
+    if (["star", "break", "ul", "ol", "table"].includes(kind)) add(kind, block, "");
+    else if (typeof body === "string" || typeof body === "number") add(kind, block, String(body));
+    else if (kind === "h1" && block.title) add(kind, block, String(block.title));
+    else walk(body);
+    ["blocks", "sections", "children"].forEach((key) => walk(block[key]));
+    if (kind !== "ul" && kind !== "ol") list(block.items).forEach(walk);
+  };
+  walk(blocks);
   return box.innerHTML;
+}
+
+// يصلح الأخطاء الشائعة: نص حول الملف، فواصل زائدة، أسطر داخل النص، علامات تنصيص مائلة
+function parseJson(raw) {
+  const start = raw.search(/[[{]/), end = Math.max(raw.lastIndexOf("}"), raw.lastIndexOf("]"));
+  if (start < 0 || end < start) throw new Error("لم أجد JSON داخل الملف");
+  const text = raw.slice(start, end + 1);
+  const repair = (value) => value
+    .replace(/"(?:[^"\\]|\\.)*"/g, (part) => part.replace(/\r?\n/g, "\\n").replace(/\t/g, " "))
+    .replace(/,(\s*[}\]])/g, "$1");
+  for (const attempt of [text, repair(text), repair(text.replace(/[“”„]/g, '"'))]) {
+    try { return JSON.parse(attempt); } catch {}
+  }
+  throw new Error("الملف ليس JSON صحيحاً، تأكد من الأقواس وعلامات التنصيص");
+}
+function noteFromJson(raw, name) {
+  const data = parseJson(raw);
+  const body = jsonToHtml(Array.isArray(data) ? data : data.blocks || data.sections || data.content || [data]);
+  if (!body) throw new Error("لم أجد نصاً داخل الملف");
+  return { title: String(data.title || name || "مذكرة جديدة").slice(0, 120), body, format: "html" };
 }
 async function readJson(file) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const encoding = bytes[0] === 255 && bytes[1] === 254 ? "utf-16le" : bytes[0] === 254 && bytes[1] === 255 ? "utf-16be" : "utf-8";
-  // تُزال علامات ``` إن نُسخ الملف من مساعد ذكي
-  const data = JSON.parse(new TextDecoder(encoding).decode(bytes).trim().replace(/^```(json)?|```$/g, ""));
-  const blocks = Array.isArray(data) ? data : data?.blocks;
-  if (!Array.isArray(blocks) || !blocks.length) throw new Error("لا توجد عناصر داخل blocks");
-  return { title: String(data.title || file.name.replace(/\.json$/i, "")).slice(0, 120), body: jsonToHtml(blocks), format: "html" };
+  return noteFromJson(new TextDecoder(encoding).decode(bytes), file.name.replace(/\.(json|txt)$/i, ""));
 }
 const JSON_SAMPLE = {
   title: "الجنسية",
@@ -359,24 +389,33 @@ const JSON_SAMPLE = {
   ],
 };
 function importJson() {
-  const input = el("input", "input");
-  Object.assign(input, { type: "file", accept: ".json,application/json" });
-  input.onchange = async () => {
-    const file = input.files[0];
-    if (!file) return;
-    if (file.size > 600000) return toast("الملف كبير جداً، قسّمه إلى أكثر من مذكرة");
+  const input = el("input", "input"), area = el("textarea", "input"), problem = el("p", "answer");
+  // بدون accept: بعض هواتف أندرويد تمنع اختيار ملفات json
+  input.type = "file";
+  Object.assign(area, { rows: 5, placeholder: "أو الصق محتوى الملف هنا", dir: "auto" });
+  problem.hidden = true;
+  const open = async (make) => {
     try {
-      noteEditor(null, await readJson(file));
+      const note = await make();
+      if (new Blob([note.body]).size > 900000) throw new Error("المذكرة كبيرة جداً، قسّمها");
+      noteEditor(null, note);
       dirty = true;
       toast("راجع المذكرة ثم اضغط نشر");
     } catch (e) {
-      toast(e instanceof SyntaxError ? "الملف ليس JSON صحيحاً" : e.message || "تعذر قراءة الملف");
+      // الخطأ يبقى ظاهراً داخل النافذة
+      problem.hidden = false;
+      problem.textContent = "⚠️ " + (e.message || "تعذر قراءة الملف");
     }
+  };
+  input.onchange = () => {
+    const file = input.files[0];
+    if (file) open(() => readJson(file)).finally(() => (input.value = ""));
   };
   const copy = button("wide ghost", "📋 نسخ مثال لشكل الملف", async () => {
     try { await navigator.clipboard.writeText(JSON.stringify(JSON_SAMPLE, null, 2)); toast("تم النسخ"); } catch { toast("تعذر النسخ"); }
   });
-  openSheet(el("h2", "", "مذكرة من ملف JSON"), el("p", "mute", "الملف فيه title وقائمة blocks، ولكل عنصر type و text."), input, copy);
+  openSheet(el("h2", "", "مذكرة من ملف JSON"), input, area,
+    button("solid wide", "تحويل النص الملصوق", () => open(() => noteFromJson(area.value, ""))), problem, copy);
 }
 
 function noteEditor(note, seed) {

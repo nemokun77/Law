@@ -298,13 +298,39 @@ function shrinkPicture(file) {
   });
 }
 
-function noteEditor(note) {
+// ملف TXT يتحول إلى مذكرة جاهزة للمراجعة في المحرر
+async function readText(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (bytes[0] === 255 && bytes[1] === 254) return new TextDecoder("utf-16le").decode(bytes);
+  if (bytes[0] === 254 && bytes[1] === 255) return new TextDecoder("utf-16be").decode(bytes);
+  try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
+  catch { return new TextDecoder("windows-1256").decode(bytes); }
+}
+function importText() {
+  const input = el("input", "input");
+  Object.assign(input, { type: "file", accept: ".txt,text/plain" });
+  input.onchange = async () => {
+    const file = input.files[0];
+    if (!file) return;
+    if (file.size > 400000) return toast("الملف كبير جداً، قسّمه إلى أكثر من مذكرة");
+    try {
+      const text = fixCopied((await readText(file)).replace(/\r\n?/g, "\n"));
+      if (!text.trim()) return toast("الملف فارغ");
+      noteEditor(null, { title: file.name.replace(/\.txt$/i, ""), body: textToHtml(text), format: "html" });
+      dirty = true;
+      toast("راجع المذكرة ثم اضغط نشر");
+    } catch { toast("تعذر قراءة الملف"); }
+  };
+  openSheet(el("h2", "", "مذكرة من ملف TXT"), el("p", "mute", "السطر الذي يبدأ بـ «س:» يصبح مربع سؤال، و«أولاً:» يصبح عنواناً."), input);
+}
+
+function noteEditor(note, seed) {
   devSection = "notes";
   devLevel = { year: profile.year, term: profile.term };
   closeSheet();
   show("editor");
-  const draft = note ? null : store.get("noteDraft");
-  const source = note || draft || {};
+  const draft = note || seed ? null : store.get("noteDraft");
+  const source = note || seed || draft || {};
   const title = el("input", "doctitle"), doc = el("div", "doc"), status = el("p", "docstatus");
   Object.assign(title, { placeholder: "مذكرة بدون عنوان", value: source.title || "", maxLength: 120 });
   doc.contentEditable = "true";
@@ -445,11 +471,11 @@ function noteEditor(note) {
     button("", "👁 معاينة", () => openNote(read())), button("", "💾 مسودة", save(false)));
   const bar = el("div", "wtitle");
   bar.append(button("", "✕", () => leaveEditor() && closeEditor()), title, button("publish", "نشر", save(true)));
-  top.append(bar, actions);
+  top.append(bar, actions, dock);
   const sheet = el("div", "wsheet");
   sheet.append(doc);
   const writer = el("div", "writer");
-  writer.append(top, sheet, dock, picker);
+  writer.append(top, sheet, picker);
   $("#editorBody").replaceChildren(writer);
   count();
   dirty = false;

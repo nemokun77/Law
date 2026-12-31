@@ -513,7 +513,7 @@ function addForm(section) {
 
 $("#fab").onclick = () => {
   const section = SECTION_OF[tab];
-  if (section === "notes") return openSheet(el("h2", "", "ماذا تضيف؟"), button("solid wide", "✎ مذكرة مكتوبة", () => noteEditor()), button("wide ghost", "📄 ملف PDF", () => addForm(section)));
+  if (section === "notes") return openSheet(el("h2", "", "ماذا تضيف؟"), button("solid wide", "✎ مذكرة مكتوبة", () => noteEditor()), button("wide ghost", "📄 من ملف TXT", importText));
   if (!isQuiz(section)) return addForm(section);
   const quiz = () => openEditor(section);
   openSheet(el("h2", "", "ماذا تضيف؟"), button("solid wide", "✎ اختبار تفاعلي", quiz), button("wide ghost", "📄 ملف PDF", () => addForm(section)));

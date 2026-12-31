@@ -468,3 +468,7 @@ button.xcard{width:100%;text-align:start}
 .writer .wpanel{display:flex;gap:5px;max-height:none;overflow-x:auto;overflow-y:hidden;margin-top:6px;scrollbar-width:none}
 .writer .wpanel button{flex:none;min-width:66px;height:52px;padding:0 8px}
 .writer .wtabs button{height:30px}
+
+/* الصورة المصغرة = الصفحة الأولى */
+.shelfbook .mini{position:absolute;top:0;right:0;width:360px;height:480px;direction:rtl;text-align:right;pointer-events:none;overflow:hidden}
+.shelfbook .state{z-index:2}

@@ -207,6 +207,19 @@ async function countPages(note) {
   return total;
 }
 
+async function noteThumb(note) {
+  await noteReady(note);
+  const host = el("div", "book-pages measure");
+  Object.assign(host.style, { width: "360px", height: "480px" });
+  document.body.append(host);
+  const paper = layoutPages(note, host, 14)[0].firstChild;
+  const mini = el("div", "book-pages mini");
+  mini.style.fontSize = "14px";
+  mini.append(paper);
+  host.remove();
+  return mini;
+}
+
 function openNote(note) {
   const ticket = ++viewerTicket;
   viewerCleanup?.();
@@ -330,24 +343,41 @@ function jsonToHtml(blocks) {
     }
     if (node.tagName === "HR" || node.textContent.trim()) box.append(node);
   };
-  // يقبل أشكالاً مختلفة حتى لا يضيع أي نص
-  const walk = (block) => {
+  // يقبل أي شكل: كل نص داخل الملف يظهر في المذكرة
+  const META = new Set("type id style color align level page pages pageNumber page_number number order index format lang language version created date".split(" "));
+  const HEADS = ["heading", "title", "subtitle", "header", "name", "chapter", "section"];
+  const BODY = ["text", "content", "body", "value", "paragraph", "description", "answer"];
+  // أسماء عربية ومختصرة للمفاتيح المعروفة
+  const ALIAS = { "عنوان": "title", "العنوان": "title", "السؤال": "question", "سؤال": "question", q: "question",
+    "الإجابة": "answer", "الاجابة": "answer", "إجابة": "answer", a: "answer", "المحتوى": "content", "النص": "text", "نص": "text", "الشرح": "content" };
+  const walk = (block, top) => {
     if (typeof block === "string" || typeof block === "number") return add("p", {}, String(block));
-    if (Array.isArray(block)) return block.forEach(walk);
-    if (!block) return;
+    if (Array.isArray(block)) return block.forEach((x) => walk(x));
+    if (!block || typeof block !== "object") return;
+    block = Object.fromEntries(Object.entries(block).map(([key, value]) => [ALIAS[key.trim()] || key, value]));
     const name = String(block.type || "").trim().toLowerCase();
     const kind = JSON_TYPES[name] || (block.rows ? "table" : block.items ? "ul" : "p");
-    const body = block.text ?? block.content ?? block.body ?? block.answer;
-    if (block.question) add("h4", block, String(block.question));
-    if (block.heading || (block.title && kind !== "h1")) add("h2", block, String(block.heading || block.title));
-    if (["star", "break", "ul", "ol", "table"].includes(kind)) add(kind, block, "");
-    else if (typeof body === "string" || typeof body === "number") add(kind, block, String(body));
-    else if (kind === "h1" && block.title) add(kind, block, String(block.title));
-    else walk(body);
-    ["blocks", "sections", "children"].forEach((key) => walk(block[key]));
-    if (kind !== "ul" && kind !== "ol") list(block.items).forEach(walk);
+    // بيانات وصفية تُتجاهل فقط إن كانت قيمة مفردة، لا قائمة نصوص
+    const used = new Set([...META].filter((key) => typeof block[key] !== "object"));
+    if (kind === "star" || kind === "break") add(kind, block, "");
+    if (top) used.add("title");
+    if (block.question != null && typeof block.question !== "object") { add("h4", block, String(block.question)); used.add("question"); }
+    HEADS.forEach((key) => {
+      if (used.has(key) || typeof block[key] !== "string") return;
+      add(kind !== "p" && !["ul", "ol", "table"].includes(kind) && BODY.every((b) => block[b] == null) ? kind : "h2", block, block[key]);
+      used.add(key);
+    });
+    if (kind === "table") { add(kind, { rows: [...(block.headers ? [block.headers] : []), ...list(block.rows)] }, ""); used.add("rows").add("headers"); }
+    if ((kind === "ul" || kind === "ol") && block.items) { add(kind, block, ""); used.add("items"); }
+    Object.entries(block).forEach(([key, value]) => {
+      if (used.has(key) || value == null || typeof value === "boolean") return;
+      if (BODY.includes(key) && typeof value !== "object") return add(key === "answer" ? "p" : kind, block, String(value));
+      // المفتاح العربي يعتبر عنواناً لما تحته
+      if (/[\u0600-\u06FF]/.test(key)) add("h2", block, key);
+      walk(value);
+    });
   };
-  walk(blocks);
+  walk(blocks, true);
   return box.innerHTML;
 }
 
@@ -365,10 +395,15 @@ function parseJson(raw) {
   throw new Error("الملف ليس JSON صحيحاً، تأكد من الأقواس وعلامات التنصيص");
 }
 function noteFromJson(raw, name) {
+  if (!raw.trim()) throw new Error("الملف أو خانة اللصق فارغة");
+  // نص عادي بدون أقواس JSON يتحول إلى مذكرة مباشرة
+  if (!/^\s*(```(json)?\s*)?[[{]/.test(raw) && !/[{[]\s*["“{]/.test(raw)) {
+    return { title: name || "مذكرة جديدة", body: textToHtml(fixCopied(raw)), format: "html" };
+  }
   const data = parseJson(raw);
-  const body = jsonToHtml(Array.isArray(data) ? data : data.blocks || data.sections || data.content || [data]);
-  if (!body) throw new Error("لم أجد نصاً داخل الملف");
-  return { title: String(data.title || name || "مذكرة جديدة").slice(0, 120), body, format: "html" };
+  const body = jsonToHtml(data);
+  if (!body) throw new Error("الملف لا يحتوي على أي نص، تأكد أنك اخترت ملف المذكرة");
+  return { title: String(data.title || data["عنوان"] || data["العنوان"] || name || "مذكرة جديدة").slice(0, 120), body, format: "html" };
 }
 async function readJson(file) {
   const bytes = new Uint8Array(await file.arrayBuffer());

@@ -196,7 +196,22 @@ function coverCard(section, level, item, open) {
   const state = item.published === false ? "مسودة" : saved ? "✓ محفوظ" : "⬇ تنزيل";
   art.append(el("span", "state", state));
   card.append(art, el("strong", "", item.title), info);
-  if (item.body) countQueue = countQueue.then(async () => { info.textContent = `${await countPages(item)} صفحة`; }).catch(() => {});
+  if (item.body) {
+    countQueue = countQueue.then(async () => {
+      const mini = await noteThumb(item);
+      art.querySelector(".plain")?.replaceWith(mini);
+      const fit = () => {
+        if (!art.clientWidth) return;
+        const scale = art.clientWidth / 360;
+        Object.assign(mini.style, { zoom: scale, height: art.clientHeight / scale + "px" });
+      };
+      new ResizeObserver(fit).observe(art);
+      fit();
+      info.textContent = `${await countPages(item)} صفحة`;
+    }).catch(() => {});
+  } else if (!image && item.chunks) {
+    countQueue = countQueue.then(() => autoCover(`${levelPath(section, level)}/${item.id}`, item, art, info)).catch(() => {});
+  }
   return card;
 }
 let countQueue = Promise.resolve();
@@ -223,6 +238,23 @@ async function pdfCover(data) {
     task.destroy();
     return result;
   } catch { return {}; }
+}
+// غلاف تلقائي للملفات القديمة: من النسخة المحفوظة، والمشرف يولّده للجميع
+async function autoCover(path, item, art, info) {
+  let data = await savedData(item);
+  if (!data && isAdmin) {
+    const parts = [];
+    for (let i = 0; i < item.chunks; i++) parts.push((await db.get(`${path}/chunks/${i}`)).data);
+    data = parts.join("");
+  }
+  if (!data) return;
+  await fillCover(path, item, data);
+  const made = store.get("cover:" + item.id);
+  if (!made?.cover) return;
+  const img = el("img");
+  img.src = safeCover(made.cover);
+  art.querySelector(".plain")?.replaceWith(img);
+  info.textContent = `${made.pages} صفحة`;
 }
 // للملفات المرفوعة قبل الأغلفة: يُصنع الغلاف عند أول فتح
 async function fillCover(path, item, data) {

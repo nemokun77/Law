@@ -336,6 +336,80 @@ function pageFrame(html) {
   frame.srcdoc = html.replace(/<\/head>/i, () => guard + "</head>");
   return frame;
 }
+// يقسم تصميم HTML الطويل إلى صفحات A4 بنفس تنسيق صندوقه، ويعيد عدد الصفحات
+const A4 = 297 / 210;
+function paginateFrame(frame) {
+  const doc = frame.contentDocument;
+  if (!doc?.body || !frame.clientWidth) return 0;
+  if (doc.body.dataset.pages) return +doc.body.dataset.pages;
+  const style = (node) => frame.contentWindow.getComputedStyle(node);
+  const elements = (node) => [...node.children].filter((c) => !/^(STYLE|LINK|TEMPLATE)$/.test(c.tagName));
+  const tall = (node) => elements(node).length && node.offsetHeight > node.offsetWidth * A4 * 1.05;
+  // التصميمات ذات الأعمدة تبقى كما هي حتى لا تتشوه
+  const columns = (node) => /grid/.test(style(node).display) || (/flex/.test(style(node).display) && !style(node).flexDirection.startsWith("column"));
+  const split = (box) => {
+    if (columns(box)) return 0;
+    const isBody = box === doc.body;
+    const blocks = [...box.childNodes].flatMap((n) => {
+      if (n.nodeType === 1) return /^(STYLE|LINK|TEMPLATE|BR)$/.test(n.tagName) ? [] : [n];
+      if (n.nodeType !== 3 || !n.textContent.trim()) return [];
+      const p = doc.createElement("p");
+      p.textContent = n.textContent;
+      return [p];
+    });
+    // صندوق كبير فيه جدول أو صورة يُفك إلى عناصره
+    for (let i = 0; i < blocks.length; i++) {
+      const b = blocks[i];
+      if (b.tagName !== "TABLE" && b.offsetHeight > box.offsetWidth * A4 * 0.9 && b.querySelector("img,table") && !columns(b)) blocks.splice(i--, 1, ...elements(b));
+    }
+    const width = box.offsetWidth, sheets = [];
+    blocks.forEach((b) => b.remove());
+    const marker = doc.createComment("");
+    if (isBody) box.append(marker); else box.before(marker);
+    paginate(blocks, () => {
+      const sheet = isBody ? doc.createElement("div") : box.cloneNode(false);
+      if (sheets.length) sheet.removeAttribute("id");
+      const set = (key, value) => sheet.style.setProperty(key, value, "important");
+      set("box-sizing", "border-box");
+      set("width", width + "px");
+      set("height", Math.round(width * A4) + "px");
+      set("min-height", "0");
+      set("max-height", "none");
+      set("overflow", "hidden");
+      set("margin-top", "0");
+      set("margin-bottom", "14px");
+      set("box-shadow", "0 0 0 1px #c9c9d1");
+      if (isBody) set("padding", "16px");
+      if (style(sheet).display === "inline") set("display", "flow-root");
+      marker.before(sheet);
+      // هامش أمان: تكبير الشاشة يغيّر التفاف السطور قليلاً
+      sheet.dataset.pad = sheet.style.paddingBottom;
+      set("padding-bottom", parseFloat(style(sheet).paddingBottom) + 32 + "px");
+      sheets.push(sheet);
+      return sheet;
+    });
+    marker.remove();
+    sheets.forEach((sheet) => { sheet.style.paddingBottom = sheet.dataset.pad; delete sheet.dataset.pad; });
+    if (!isBody) box.remove();
+    return sheets.length;
+  };
+  let root = doc.body;
+  while (elements(root).length === 1 && elements(elements(root)[0]).length) root = elements(root)[0];
+  const kids = elements(root), long = kids.filter(tall);
+  let total = 0;
+  if (long.length && !(kids.length >= 3 && long.length < kids.length / 2)) {
+    total = kids.length - long.length;
+    long.forEach((box) => (total += split(box) || 1));
+  } else if (root.scrollHeight > root.offsetWidth * A4 * 1.05) total = split(root);
+  total = Math.max(1, total || kids.length);
+  doc.body.dataset.pages = total;
+  return total;
+}
+async function preparePage(frame) {
+  await frame.contentDocument?.fonts?.ready;
+  return paginateFrame(frame);
+}
+
 // يصغّر التصميم العريض ليناسب الشاشة
 function fitFrame(frame, zoom = 1) {
   const root = frame.contentDocument?.documentElement;
@@ -351,7 +425,7 @@ function openPage(note) {
   let zoom = 1;
   const resize = (by) => () => { zoom = Math.min(3, Math.max(1, zoom + by)); fitFrame(frame, zoom); };
   const fit = () => fitFrame(frame, zoom);
-  frame.onload = fit;
+  frame.onload = () => preparePage(frame).then(fit);
   mark.innerHTML = SCALES;
   mark.append(el("b", "", "قانوني"));
   pill.append(button("", "✕", closeSheet), button("", "－", resize(-0.25)), button("", "＋", resize(0.25)));

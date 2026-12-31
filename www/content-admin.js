@@ -207,7 +207,7 @@ function coverCard(section, level, item, open) {
       Object.assign(frame.style, { zoom: scale, height: art.clientHeight / scale + "px" });
       fitFrame(frame);
     };
-    frame.onload = fit;
+    frame.onload = () => preparePage(frame).then((pages) => { if (pages) info.textContent = `${pages} صفحة`; fit(); });
     art.querySelector(".plain").replaceWith(frame);
     new ResizeObserver(fit).observe(art);
   } else if (item.body) {

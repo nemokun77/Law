@@ -398,7 +398,7 @@ button.xcard{width:100%;text-align:start}
 /* القارئ: صفحات رأسية تملأ الشاشة */
 #viewer.reading{background:#8b8b93;transition:none}
 #viewer.reading .stage.book-pages{direction:rtl;display:block;position:relative;flex:1;padding:0;background:transparent;overflow-x:hidden;overflow-y:auto;text-align:right;scrollbar-width:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-.book-pages .slot{box-sizing:border-box;width:100%;height:100%;margin-bottom:8px;overflow:hidden}
+.book-pages .slot{box-sizing:border-box;width:100%;max-width:794px;aspect-ratio:210/297;margin-inline:auto;margin-bottom:8px;overflow:hidden}
 .book-pages .slot:last-child{margin-bottom:0}
 .book-pages .paper{box-sizing:border-box;position:relative;display:flex;flex-direction:column;width:100%;height:100%;overflow:hidden;padding:8px 12px 2px;background:#fff;border:6px double #1f55a5}
 .book-pages .pbody{position:relative;z-index:1;flex:1;min-height:0;overflow:hidden;display:flow-root}
@@ -452,7 +452,7 @@ button.xcard{width:100%;text-align:start}
 /* ===== رف الأغلفة ===== */
 .shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(150px,42vw),1fr));gap:18px 14px;margin-top:14px}
 .shelfbook{display:flex;flex-direction:column;gap:4px;min-width:0;padding:0;border:0;background:none;font:inherit;text-align:center;color:inherit}
-.shelfbook .art{position:relative;aspect-ratio:3/4;overflow:hidden;border-radius:6px 14px 14px 6px;background:#fff;border:1px solid #c9c9d1;border-inline-start:7px solid #17365d;box-shadow:0 10px 20px #0000002e}
+.shelfbook .art{position:relative;aspect-ratio:210/297;overflow:hidden;border-radius:6px 14px 14px 6px;background:#fff;border:1px solid #c9c9d1;border-inline-start:7px solid #17365d;box-shadow:0 10px 20px #0000002e}
 .shelfbook img{width:100%;height:100%;object-fit:cover;object-position:top}
 .shelfbook .plain{position:absolute;inset:6px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:8px;border:5px double #1f55a5;color:#1f55a5}
 .shelfbook .plain svg{width:56%;height:auto;aspect-ratio:200/170;flex:none}
@@ -470,7 +470,7 @@ button.xcard{width:100%;text-align:start}
 .writer .wtabs button{height:30px}
 
 /* الصورة المصغرة = الصفحة الأولى */
-.shelfbook .mini{position:absolute;top:0;right:0;width:360px;height:480px;direction:rtl;text-align:right;pointer-events:none;overflow:hidden}
+.shelfbook .mini{position:absolute;top:0;right:0;width:360px;height:509px;direction:rtl;text-align:right;pointer-events:none;overflow:hidden}
 .shelfbook .state{z-index:2}
 
 /* مذكرة HTML */

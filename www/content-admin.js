@@ -610,7 +610,7 @@ function addForm(section) {
   Object.assign(file, { type: "file", accept: "application/pdf" });
   Object.assign(examYear, { placeholder: "سنة الامتحان (اختياري)", maxLength: 20 });
   file.onchange = () => { if (!title.value && file.files[0]) title.value = file.files[0].name.replace(/\.pdf$/i, ""); };
-  const target = targetPicker(section, level);
+  const target = targetPicker(section, level, opened[section] || "");
   const save = el("button", "solid wide", "رفع ونشر");
   form.append(target.node, file, title, ...(section === "exams" ? [el("p", "mute", "نوع الامتحان"), kind, examYear] : []), save);
   form.onsubmit = async (event) => {

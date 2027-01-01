@@ -547,6 +547,8 @@ function pageEditor(note, source = note) {
   let originalStyle = null;
   const doc = () => frame.contentDocument;
   frame.onload = () => {
+    // بعض العارضات لا تسمح بالوصول إلى محتوى الإطار
+    if (!doc()) return toast("تعديل ملف HTML لا يعمل في هذا العارض، يمكنك نشره كما هو");
     originalStyle = doc().documentElement.getAttribute("style");
     if (!doc().querySelector("style[data-qn]")) {
       const extra = doc().createElement("style");
@@ -642,6 +644,7 @@ function pageEditor(note, source = note) {
 
   // يحفظ التصميم كما هو دون إضافات المحرر
   const read = () => {
+    if (!doc()) return { title: title.value.trim(), body: source.body, format: "page" };
     const root = doc().documentElement.cloneNode(true);
     root.querySelectorAll("style[data-app]").forEach((n) => n.remove());
     root.querySelector("body").removeAttribute("contenteditable");

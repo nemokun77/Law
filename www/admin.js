@@ -368,7 +368,7 @@ function examForm(exam) {
   const settings = el("div", "panel");
   settings.append(el("h3", "", (exam ? "تعديل · " : "جديد · ") + (isPast ? "امتحان سابق" : "أسئلة تدريبية")), title, ...(isPast ? [el("p", "mute", "نوع الامتحان"), kind, examYear] : []), minutes, mixLine, liveLine);
   // وجهة النشر والمادة
-  target = targetPicker(devSection, level, source?.group || "", { fixed: !!exam, onchange: () => {
+  target = targetPicker(devSection, level, source?.group ?? opened[devSection] ?? "", { fixed: !!exam, onchange: () => {
     Object.assign(devLevel, level);
     path = examsPath(level.year, level.term);
     changed();

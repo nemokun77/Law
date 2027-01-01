@@ -484,3 +484,5 @@ button.xcard{width:100%;text-align:start}
 /* محرر ملف HTML */
 .htmlwriter{height:calc(100dvh - var(--top));min-height:0}
 .htmlwriter .pageframe{flex:1;min-height:0}
+/* أزرار القارئ في الركن حتى يظهر رقم الصفحة */
+#viewer .pagestage~.readpill{left:10px;right:auto;transform:none;opacity:.75}

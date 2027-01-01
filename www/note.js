@@ -338,6 +338,25 @@ function pageFrame(html, editable) {
   return frame;
 }
 // يزيل الهوامش حول الصفحات لتملأ الشاشة مثل PDF
+// إطار حول كل صفحة ورقمها في منتصف الأسفل
+function frameSheet(sheet) {
+  const view = sheet.ownerDocument.defaultView, now = view.getComputedStyle(sheet);
+  const set = (key, value) => sheet.style.setProperty(key, value, "important");
+  set("box-sizing", "border-box");
+  set("position", "relative");
+  if (parseFloat(now.borderTopWidth) < 1 || parseFloat(now.borderBottomWidth) < 1 || parseFloat(now.borderLeftWidth) < 1) set("border", "6px double #1f55a5");
+  ["top", "left", "right"].forEach((side) => set("padding-" + side, Math.max(16, parseFloat(now.getPropertyValue("padding-" + side))) + "px"));
+  set("padding-bottom", Math.max(16, parseFloat(now.paddingBottom)) + 30 + "px");
+}
+function numberSheets(doc) {
+  doc.querySelectorAll("[data-sheet]").forEach((sheet, i) => {
+    const number = doc.createElement("div");
+    number.setAttribute("data-num", "");
+    number.textContent = i + 1;
+    number.style.cssText = "all:initial;position:absolute;left:0;right:0;bottom:8px;text-align:center;font:800 14px sans-serif;color:#000;direction:ltr";
+    sheet.append(number);
+  });
+}
 function fillSheets(doc) {
   const set = (node, values) => Object.entries(values).forEach(([key, value]) => node.style.setProperty(key, value, "important"));
   const sheets = [...doc.querySelectorAll("[data-sheet]")];
@@ -357,7 +376,6 @@ function paginateFrame(frame) {
   if (doc.body.dataset.pages) return +doc.body.dataset.pages;
   const style = (node) => frame.contentWindow.getComputedStyle(node);
   const elements = (node) => [...node.children].filter((c) => !/^(STYLE|LINK|TEMPLATE)$/.test(c.tagName));
-  const tall = (node) => elements(node).length && node.offsetHeight > node.offsetWidth * A4 * 1.05;
   // التصميمات ذات الأعمدة تبقى كما هي حتى لا تتشوه
   const columns = (node) => /grid/.test(style(node).display) || (/flex/.test(style(node).display) && !style(node).flexDirection.startsWith("column"));
   const split = (box) => {
@@ -388,6 +406,7 @@ function paginateFrame(frame) {
       set("height", Math.round(width * A4) + "px");
       set("min-height", "0");
       set("max-height", "none");
+      set("max-width", "none");
       set("overflow", "hidden");
       set("margin-top", "0");
       set("margin-bottom", "14px");
@@ -396,6 +415,7 @@ function paginateFrame(frame) {
       if (style(sheet).display === "inline") set("display", "flow-root");
       sheet.setAttribute("data-sheet", "");
       marker.before(sheet);
+      frameSheet(sheet);
       // هامش أمان: تكبير الشاشة يغيّر التفاف السطور قليلاً
       sheet.dataset.pad = sheet.style.paddingBottom;
       set("padding-bottom", parseFloat(style(sheet).paddingBottom) + 32 + "px");
@@ -409,17 +429,23 @@ function paginateFrame(frame) {
   };
   let root = doc.body;
   while (elements(root).length === 1 && elements(elements(root)[0]).length) root = elements(root)[0];
-  const kids = elements(root), long = kids.filter(tall);
-  // صفحات جاهزة في التصميم نفسه
-  const pages = kids.length > 1 && kids.every((k) => elements(k).length && k.offsetHeight > k.offsetWidth * 1.1);
-  let total = 0;
-  if (pages || (long.length && !(kids.length >= 3 && long.length < kids.length / 2))) {
-    total = kids.length - long.length;
-    kids.forEach((k) => long.includes(k) || k.setAttribute("data-sheet", ""));
-    long.forEach((box) => (total += split(box) || 1));
-  } else total = split(root);
-  total = Math.max(1, total || kids.length);
+  // صفحات التصميم الأصلية تُدمج ثم تُقسم من جديد حتى لا تبقى فراغات
+  const kids = elements(root);
+  const isPage = (k) => elements(k).length && (/page|sheet|a4|صفحة/i.test(`${k.className} ${k.id}`) ||
+    /page|always/.test(style(k).breakAfter + style(k).breakBefore) || k.offsetHeight > k.offsetWidth * 1.1);
+  if (kids.length > 1 && kids.every(isPage)) {
+    kids.slice(1).forEach((k) => { kids[0].append(...k.childNodes); k.remove(); });
+    root = kids[0];
+  }
+  let total = split(root);
+  if (!total) {
+    // تصميم الأعمدة: كل قسم صفحة كما هو
+    const sheets = elements(root).length ? elements(root) : [root];
+    sheets.forEach((k) => { k.setAttribute("data-sheet", ""); frameSheet(k); });
+    total = sheets.length;
+  }
   fillSheets(doc);
+  numberSheets(doc);
   doc.body.dataset.pages = total;
   return total;
 }
@@ -459,6 +485,23 @@ function openPage(note) {
   pushLayer();
 }
 
+// تنسيق الملحقات المضافة من المحرر، ويُحفظ داخل الملف
+const EXTRA_CSS = [
+  ".qn-q{color:#d0121b;text-align:center;background:#dcdcdc;border:1.5px solid #333;padding:.25em .5em;text-decoration:underline}",
+  ".qn-h1{color:#1f55a5;text-decoration:underline}.qn-h2{color:#2b78c5;text-decoration:underline}.qn-h3{color:#1e8a4c;text-decoration:underline}",
+  "blockquote[class^=qn-]{margin:.6em 0;padding:.45em .7em;border:1.5px solid #1f55a5}",
+  "blockquote[class^=qn-]::before{display:block;font-size:.75em;font-weight:800}",
+  "blockquote.qn-double{border:5px double #1f55a5}",
+  "blockquote.qn-def{border:2px solid #2b78c5;background:#eef5fd}blockquote.qn-def::before{content:'📘 تعريف';color:#1f55a5}",
+  "blockquote.qn-law{border:4px double #7a5b16;background:#fbf5e6}blockquote.qn-law::before{content:'⚖ مادة قانونية';color:#7a5b16}",
+  "blockquote.qn-exam{border:2px solid #d0121b;background:#fdeeee}blockquote.qn-exam::before{content:'⭐ مهم للامتحان';color:#d0121b}",
+  "blockquote.qn-note{border:2px dashed #6b6b76;background:#f6f6f8}blockquote.qn-note::before{content:'✎ ملاحظة';color:#555}",
+  "blockquote.qn-sum{border:2px solid #1e8a4c;background:#edf8f1}blockquote.qn-sum::before{content:'✔ الخلاصة';color:#1e8a4c}",
+  "hr.star{border:0;text-align:center}hr.star::after{content:'❖ ❖ ❖';color:#1f55a5}",
+  "table.qn-table{width:100%;border-collapse:collapse;margin:.6em 0}.qn-table td,.qn-table th{border:1px solid #9a9aa6;padding:.35em .5em}.qn-table th{background:#e8eef8}",
+  "hr.break{border:0;margin:0}",
+].join("");
+
 // اختيار ملف HTML ثم فتحه في المحرر قبل النشر
 function importPage(note) {
   const input = el("input", "input"), problem = el("p", "answer");
@@ -487,46 +530,110 @@ function pageEditor(note, source = note) {
   devLevel = { year: profile.year, term: profile.term };
   closeSheet();
   show("editor");
-  const title = el("input", "doctitle"), frame = pageFrame(source.body, true), picker = el("div", "wpanel");
+  const title = el("input", "doctitle"), frame = pageFrame(source.body, true);
   Object.assign(title, { placeholder: "اسم المذكرة", value: source.title || "", maxLength: 120 });
   let originalStyle = null;
   const doc = () => frame.contentDocument;
   frame.onload = () => {
     originalStyle = doc().documentElement.getAttribute("style");
+    if (!doc().querySelector("style[data-qn]")) {
+      const extra = doc().createElement("style");
+      extra.setAttribute("data-qn", "");
+      extra.textContent = EXTRA_CSS;
+      doc().head.append(extra);
+    }
+    const marks = doc().createElement("style");
+    marks.setAttribute("data-app", "");
+    marks.textContent = "hr.break{border-top:2px dashed #999!important;height:0;margin:1em 0!important}hr.break::after{content:'صفحة جديدة';display:block;text-align:center;font:12px sans-serif;color:#888}";
+    doc().head.append(marks);
     doc().body.contentEditable = "true";
     fitFrame(frame);
   };
   const run = (command, value = null) => {
     doc().execCommand("styleWithCSS", false, true);
+    doc().execCommand("defaultParagraphSeparator", false, "p");
     doc().execCommand(command, false, value);
     dirty = true;
   };
+  const at = (selector) => {
+    const node = doc().getSelection()?.anchorNode;
+    return (node?.nodeType === 3 ? node.parentElement : node)?.closest(selector);
+  };
+  const block = (tag, kind) => () => {
+    if (!doc().getSelection()?.rangeCount) return toast("المس مكاناً في الملف أولاً");
+    run("formatBlock", tag);
+    const made = at(tag);
+    if (!made) return;
+    made.className = kind;
+    // سطر بعد الإطار للخروج منه
+    if (tag === "blockquote" && !made.nextElementSibling) made.insertAdjacentHTML("afterend", "<p><br></p>");
+  };
+  const insert = (html) => () => run("insertHTML", html);
   const remove = () => {
-    const at = doc().getSelection()?.anchorNode;
-    const block = (at?.nodeType === 3 ? at.parentElement : at)?.closest("p,h1,h2,h3,h4,h5,h6,li,tr,table,blockquote,div,img");
-    if (!block || block === doc().body) return toast("المس الجزء المراد حذفه أولاً");
-    if (!confirm(`حذف هذا الجزء؟\n${block.textContent.trim().slice(0, 80)}`)) return;
-    block.remove();
+    const found = at("p,h1,h2,h3,h4,h5,h6,li,tr,table,blockquote,div,img");
+    if (!found || found === doc().body) return toast("المس الجزء المراد حذفه أولاً");
+    if (!confirm(`حذف هذا الجزء؟\n${found.textContent.trim().slice(0, 80)}`)) return;
+    found.remove();
     dirty = true;
   };
-  const item = (icon, label, action) => {
-    const b = button("", "", action);
+  const table = insert(`<table class="qn-table"><tbody><tr><th><br></th><th><br></th></tr>${"<tr><td><br></td><td><br></td></tr>".repeat(2)}</tbody></table><p><br></p>`);
+  const addRow = () => {
+    const row = at("tr");
+    if (!row) return toast("ضع المؤشر داخل الجدول أولاً");
+    const next = row.cloneNode(true);
+    [...next.cells].forEach((cell) => (cell.innerHTML = "<br>"));
+    row.after(next);
+    dirty = true;
+  };
+  const addColumn = () => {
+    const grid = at("table");
+    if (!grid) return toast("ضع المؤشر داخل الجدول أولاً");
+    [...grid.rows].forEach((row) => { const cell = doc().createElement(row.cells[0]?.tagName || "td"); cell.innerHTML = "<br>"; row.append(cell); });
+    dirty = true;
+  };
+  const picture = el("input");
+  Object.assign(picture, { type: "file", accept: "image/*", hidden: true });
+  picture.onchange = async () => {
+    if (!picture.files[0]) return;
+    try { run("insertHTML", `<p><img src="${await shrinkPicture(picture.files[0])}"></p><p><br></p>`); }
+    catch { toast("تعذر إدراج الصورة"); }
+    picture.value = "";
+  };
+  const item = (icon, label, action, cls = "") => {
+    const b = button(cls, "", action);
     b.append(el("i", "", icon), el("span", "", label));
     b.onmousedown = (e) => e.preventDefault();
     return b;
   };
   const color = (hex, name) => { const b = item("A", name, () => run("foreColor", hex)); b.style.color = hex; return b; };
-  picker.append(item("↶", "تراجع", () => run("undo")), item("↷", "إعادة", () => run("redo")), item("B", "عريض", () => run("bold")),
-    item("U̲", "تسطير", () => run("underline")), item("🖍", "تظليل", () => run("hiliteColor", "#fff27a")),
-    color("#d0121b", "أحمر"), color("#1f55a5", "أزرق"), color("#1e8a4c", "أخضر"), color("#000000", "أسود"),
-    item("⇥", "يمين", () => run("justifyRight")), item("↔", "توسيط", () => run("justifyCenter")), item("•", "نقاط", () => run("insertUnorderedList")),
-    item("↵", "سطر جديد", () => run("insertParagraph")), item("🗑", "حذف جزء", remove));
+  const box = (icon, label, kind) => item(icon, label, block("blockquote", "qn-" + kind));
+  const sets = [
+    ["✍️ النص", [item("❓", "سؤال", block("h4", "qn-q"), "red"), item("📝", "سؤال امتحان", insert('<h4 class="qn-q">سؤال في الامتحان: </h4><p><br></p>'), "red"),
+      item("H1", "عنوان رئيسي", block("h1", "qn-h1"), "navy"), item("H2", "عنوان", block("h2", "qn-h2"), "blue"), item("H3", "عنوان فرعي", block("h3", "qn-h3"), "green"), item("¶", "نص عادي", block("p", ""))]],
+    ["🎨 التنسيق", [item("↶", "تراجع", () => run("undo")), item("↷", "إعادة", () => run("redo")), item("B", "عريض", () => run("bold")), item("I", "مائل", () => run("italic")),
+      item("U̲", "تسطير", () => run("underline")), item("🖍", "تظليل", () => run("hiliteColor", "#fff27a")), item("A+", "تكبير", () => run("fontSize", "5")), item("A-", "تصغير", () => run("fontSize", "2")),
+      item("⌫", "مسح التنسيق", () => run("removeFormat")), color("#d0121b", "أحمر"), color("#1f55a5", "أزرق"), color("#1e8a4c", "أخضر"), color("#000000", "أسود"),
+      item("•", "نقاط", () => run("insertUnorderedList")), item("١.", "ترقيم", () => run("insertOrderedList")), item("⇥", "يمين", () => run("justifyRight")), item("↔", "توسيط", () => run("justifyCenter")), item("⇤", "يسار", () => run("justifyLeft"))]],
+    ["🖼 الإطارات", [box("▭", "إطار", "frame"), box("▣", "إطار مزدوج", "double"), box("📘", "تعريف", "def"), box("⚖", "مادة قانونية", "law"),
+      box("⭐", "مهم للامتحان", "exam"), box("✎", "ملاحظة", "note"), box("✔", "الخلاصة", "sum")]],
+    ["➕ إدراج", [item("▦", "جدول", table), item("↧", "صف جديد", addRow), item("↤", "عمود جديد", addColumn), item("🖼", "صورة", () => picture.click()),
+      item("↵", "سطر جديد", () => run("insertParagraph")), item("―", "خط فاصل", insert("<hr><p><br></p>")), item("❖", "زخرفة", insert('<hr class="star"><p><br></p>')),
+      item("⤓", "صفحة جديدة", insert('<hr class="break"><p><br></p>')), item("🗑", "حذف جزء", remove)]],
+  ];
+  const panel = el("div", "wpanel"), tabs = el("div", "wtabs");
+  const openSet = (index) => {
+    panel.replaceChildren(...sets[index][1]);
+    [...tabs.children].forEach((t, i) => t.classList.toggle("on", i === index));
+  };
+  tabs.append(...sets.map(([name], i) => { const b = button("", name, () => openSet(i)); b.onmousedown = (e) => e.preventDefault(); return b; }));
+  openSet(0);
 
   // يحفظ التصميم كما هو دون إضافات المحرر
   const read = () => {
     const root = doc().documentElement.cloneNode(true);
     root.querySelectorAll("style[data-app]").forEach((n) => n.remove());
     root.querySelector("body").removeAttribute("contenteditable");
+    root.querySelectorAll("[data-sheet],[data-num]").forEach((n) => (n.hasAttribute("data-num") ? n.remove() : n.removeAttribute("data-sheet")));
     if (originalStyle === null) root.removeAttribute("style"); else root.setAttribute("style", originalStyle);
     return { title: title.value.trim(), body: cleanPage(root.outerHTML), format: "page" };
   };
@@ -543,9 +650,9 @@ function pageEditor(note, source = note) {
   const top = el("div", "wbar"), bar = el("div", "wtitle"), actions = el("div", "wactions"), writer = el("div", "writer htmlwriter"), dock = el("div", "wdock");
   bar.append(button("", "✕", () => leaveEditor() && closeEditor()), title, button("publish", "نشر", save(true)));
   actions.append(el("p", "docstatus", "المس أي نص لتعديله"), button("", "👁 معاينة", () => openPage(read())), button("", "💾 مسودة", save(false)));
-  dock.append(picker);
+  dock.append(tabs, panel);
   top.append(bar, actions, dock);
-  writer.append(top, frame);
+  writer.append(top, frame, picture);
   $("#editorBody").replaceChildren(writer);
   dirty = true;
   $("#editor").scrollTop = 0;

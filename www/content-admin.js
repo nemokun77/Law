@@ -150,7 +150,7 @@ function drawSection(box, section, level, all, force) {
   if (!items.length) return box.append(emptyBox(`لا توجد ${word} بعد`, `الفرقة ${YEARS[level.year]} · الترم ${TERMS[level.term]}`));
   const shelf = section === "books" || section === "notes";
   const list = el("div", shelf ? "shelf" : "grid");
-  const add = (shown) => list.replaceChildren(...shown.map((item, i) => {
+  const add = (shown) => list.replaceChildren(...(shown.length ? shown.map((item, i) => {
     const open = () => (item.body ? showNote(section, level, item) : !item.questions ? openItem(section, level, item) : isAdmin ? manageQuiz(section, level, item) : takeExam(item, section));
     if (shelf) return coverCard(section, level, item, open);
     let sub = store.get("saved:" + item.id) ? "PDF · ✓ محفوظ" : item.answer ? "سؤال وإجابة" : "PDF";
@@ -161,18 +161,39 @@ function drawSection(box, section, level, all, force) {
     const card = row(i, item.title, sub, open);
     if (KINDS[item.kind]) card.querySelector("h3").prepend(el("span", "tag " + item.kind, KINDS[item.kind]));
     return card;
-  }));
+  }) : [el("p", "noresult", "لا توجد نتائج مطابقة")]));
+
+  let kind = "";
+  const search = el("label", "search"), input = el("input");
+  Object.assign(input, { type: "search", placeholder: `ابحث في ${word}...`, value: queries[section] || "", autocomplete: "off" });
+  const apply = () => {
+    const words = plain(input.value).split(" ").filter(Boolean);
+    queries[section] = input.value;
+    add(items.filter((x) => {
+      const text = plain([x.title, x.examYear, x.answer, ...(x.questions || []).map((q) => q.q)].filter(Boolean).join(" "));
+      return (!kind || x.kind === kind) && words.every((w) => text.includes(w));
+    }));
+  };
+  input.oninput = apply;
+  search.append(el("i", "", "🔍"), input);
+  box.append(search);
   if (section === "exams") {
     const filter = el("div", "switch");
     [["", "الكل"], ["mid", "ميد تيرم"], ["final", "فاينل"]].forEach(([key, name], i) => filter.append(button(i ? "" : "on", name, (e) => {
       [...filter.children].forEach((c) => c.classList.toggle("on", c === e.currentTarget));
-      add(items.filter((x) => !key || x.kind === key));
+      kind = key;
+      apply();
     })));
     box.append(filter);
   }
-  add(items);
+  apply();
   box.append(list);
 }
+
+/* ===== البحث ===== */
+const queries = {};
+// يتجاهل التشكيل واختلاف الهمزات والتاء المربوطة
+const plain = (text) => String(text).toLowerCase().replace(/[\u064b-\u065f\u0640]/g, "").replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/\s+/g, " ").trim();
 
 /* ===== الأغلفة ===== */
 const safeCover = (value) => (typeof value === "string" && value.startsWith("data:image/jpeg;base64,") ? value : "");

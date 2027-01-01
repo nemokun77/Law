@@ -95,36 +95,53 @@ function takeExam(exam, section, preview = false) {
   };
   const answered = (i) => answers[i] !== undefined && answers[i] !== "";
 
+  const head = (title, note) => {
+    const top = el("div", "examhead"), name = el("div");
+    name.append(el("strong", "", title), el("small", "", note));
+    top.append(button("", "✕", () => { if (done || !answers.some((x) => x !== undefined && x !== "") || confirm("الخروج يلغي إجاباتك، متأكد؟")) closeSheet(); }), name);
+    if (end && !done) top.append(timer);
+    return top;
+  };
   const step = () => {
     const question = questions[index], type = typeOf(question);
     const bar = el("div", "progress"), fill = el("i");
-    fill.style.width = ((index + 1) / questions.length) * 100 + "%";
+    fill.style.width = (questions.filter((q, i) => answered(i)).length / questions.length) * 100 + "%";
     bar.append(fill);
-    const nodes = [el("p", "kicker", `${exam.title} · سؤال ${index + 1} من ${questions.length} · ${TYPES[type]}`), bar];
-    if (end) nodes.push(timer);
-    nodes.push(el("h2", "", question.q));
+    const dots = el("div", "qdots");
+    dots.append(...questions.map((q, i) => button((i === index ? "on " : "") + (answered(i) ? "done" : ""), String(i + 1), () => { index = i; step(); })));
+    const card = el("div", "qcard");
+    card.append(el("span", "qtype", TYPES[type]), el("h2", "", question.q));
+    const nodes = [head(exam.title, `سؤال ${index + 1} من ${questions.length}`), bar, dots, card];
     if (type === "essay") {
       const area = el("textarea", "input");
-      Object.assign(area, { rows: 6, placeholder: "اكتب إجابتك...", value: answers[index] || "" });
+      Object.assign(area, { rows: 8, placeholder: "اكتب إجابتك...", value: answers[index] || "" });
       area.oninput = () => (answers[index] = area.value.trim());
       nodes.push(area);
     } else {
-      const options = question.options.map((text, i) => button("option" + (answers[index] === i ? " on" : ""), text, () => {
-        answers[index] = i;
-        options.forEach((o, j) => o.classList.toggle("on", i === j));
-        buzz();
-      }));
+      const options = question.options.map((text, i) => {
+        const option = button("option" + (answers[index] === i ? " on" : ""), "", () => {
+          answers[index] = i;
+          options.forEach((o, j) => o.classList.toggle("on", i === j));
+          dots.children[index].classList.add("done");
+          fill.style.width = (questions.filter((q, k) => answered(k)).length / questions.length) * 100 + "%";
+          buzz();
+        });
+        option.append(el("b", "", "أبجدهوزحطي"[i] || String(i + 1)), el("span", "", text));
+        return option;
+      });
       nodes.push(...options);
     }
-    const last = index === questions.length - 1;
-    nodes.push(button("solid wide", last ? "إنهاء وتصحيح" : "التالي", () => {
-      if (!answered(index)) return toast("أجب على السؤال أولاً");
-      if (last) return result();
-      index++;
-      step();
+    const last = index === questions.length - 1, move = el("div", "examnav");
+    const previous = button("wide ghost", "السابق", () => { index--; step(); });
+    previous.disabled = !index;
+    move.append(previous, button("solid wide", last ? "إنهاء وتصحيح" : "التالي", () => {
+      if (!last) { index++; return step(); }
+      const left = questions.filter((q, i) => !answered(i)).length;
+      if (!left || confirm(`لم تجب على ${left} سؤال، إنهاء الآن؟`)) result();
     }));
-    if (index) nodes.push(button("wide ghost", "السابق", () => { index--; step(); }));
+    nodes.push(move);
     $("#sheetBody").replaceChildren(...nodes);
+    $("#sheet").scrollTop = 0;
   };
 
   const result = () => {
@@ -156,14 +173,18 @@ function takeExam(exam, section, preview = false) {
       db.set(`results/${user.uid}_${exam.id}`, record).catch(() => {});
       db.set(`users/${user.uid}/results/${exam.id}`, record).catch(() => {});
     }
-    $("#sheetBody").replaceChildren(el("p", "kicker", "نتيجتك"), el("h1", "", percent === null ? "تم التسليم" : percent + "%"),
-      el("p", "mute", (total ? `${got} من ${total} درجة` : "") + (essays ? " · المقالي تقارنه بالإجابة النموذجية" : "")),
+    const score = el("div", "score" + (percent !== null && percent < 50 ? " low" : ""));
+    score.style.setProperty("--p", percent ?? 100);
+    score.append(el("b", "", percent === null ? "✓" : percent + "%"));
+    $("#sheetBody").replaceChildren(head(exam.title, percent === null ? "تم التسليم" : "نتيجتك"), score,
+      el("p", "mute center", (total ? `${got} من ${total} درجة` : "") + (essays ? " · المقالي تقارنه بالإجابة النموذجية" : "")),
       ...review, button("solid wide", "إغلاق", closeSheet));
     $("#sheet").scrollTop = 0;
     if (section) renderSection(section, true);
   };
 
   openSheet();
+  $("#sheet").classList.add("exam");
   step();
   if (end) { clock = setInterval(tick, 500); tick(); }
 }

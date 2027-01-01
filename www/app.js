@@ -143,13 +143,14 @@ $("#pager").addEventListener("touchend", (e) => {
 function pushLayer() { if (!history.state?.layer) history.pushState({ layer: true }, ""); }
 function openSheet(...nodes) {
   $("#drawer").classList.remove("open");
+  $("#sheet").classList.remove("exam");
   $("#sheetBody").replaceChildren(...nodes);
   $("#shade").hidden = false;
   $("#sheet").scrollTop = 0;
   $("#sheet").classList.add("open");
   pushLayer();
 }
-function hideSheet() { $("#sheet").classList.remove("open"); $("#shade").hidden = true; }
+function hideSheet() { $("#sheet").classList.remove("open", "exam"); $("#shade").hidden = true; }
 function hideLayers() { hideSheet(); $("#drawer").classList.remove("open"); closeViewer(); }
 const closeSheet = () => (history.state?.layer ? history.back() : hideLayers());
 addEventListener("popstate", hideLayers);
@@ -180,14 +181,29 @@ function message(text, who) {
 }
 function ask(text) {
   message(text, "me");
-  setTimeout(() => message("هذا رد تجريبي. في المرحلة القادمة سأجيبك اعتماداً على كتب التطبيق.", "bot"), 550);
+  const typing = el("div", "msg bot typing");
+  typing.append(el("i"), el("i"), el("i"));
+  $("#chat").append(typing);
+  typing.scrollIntoView({ behavior: "smooth", block: "center" });
+  setTimeout(() => { typing.remove(); message("هذا رد تجريبي. في المرحلة القادمة سأجيبك اعتماداً على كتب التطبيق.", "bot"); }, 900);
 }
 $$("[data-ask]").forEach((b) => (b.onclick = () => ask(b.dataset.ask)));
+// خانة الإرسال تكبر مع النص
+const field_ = $("#ask"), sendButton = $("#composer button");
+const grow = () => {
+  field_.style.height = "auto";
+  field_.style.height = Math.min(field_.scrollHeight, 120) + "px";
+  sendButton.disabled = !field_.value.trim();
+};
+field_.oninput = grow;
+field_.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("#composer").requestSubmit(); } };
+sendButton.disabled = true;
 $("#composer").onsubmit = (e) => {
   e.preventDefault();
-  const text = $("#ask").value.trim();
+  const text = field_.value.trim();
   if (text) ask(text);
-  $("#ask").value = "";
+  field_.value = "";
+  grow();
 };
 
 if (native) firebase("getCurrentUser").then((r) => r.user && enter(r.user)).catch(() => {});

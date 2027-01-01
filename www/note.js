@@ -369,7 +369,17 @@ function fillSheets(doc) {
 }
 
 // يقسم تصميم HTML الطويل إلى صفحات A4 بنفس تنسيق صندوقه، ويعيد عدد الصفحات
-const A4 = 297 / 210;
+const A4 = 297 / 210, PAGE_WIDTH = 794;
+// أرقام الصفحات المكتوبة داخل الملف تُزال لأن التطبيق يرقّم بنفسه
+const PAGE_NO = /^\s*(?:صفحة|صـ?|page|p\.?)?\s*[-–—([|]*\s*[\d٠-٩]{1,3}(?:\s*(?:\/|من|of)\s*[\d٠-٩]{1,3})?\s*[-–—)\]|]*\s*$/i;
+function dropPageNumbers(root) {
+  root.querySelectorAll("div,p,span,header,footer,small,b,strong").forEach((n) => {
+    if (n.closest("table,li,ol,ul") || n.querySelector("img,table") || !PAGE_NO.test(n.textContent)) return;
+    const named = /num|page|pg|folio|foot|head/i.test(`${n.tagName} ${n.className} ${n.id}`);
+    const wrapper = n.parentElement, edge = /page|sheet|صفحة/i.test(wrapper.className) && (wrapper.firstElementChild === n || wrapper.lastElementChild === n);
+    if (named || edge) n.remove();
+  });
+}
 function paginateFrame(frame) {
   const doc = frame.contentDocument;
   if (!doc?.body || !frame.clientWidth) return 0;
@@ -393,7 +403,7 @@ function paginateFrame(frame) {
       const b = blocks[i];
       if (b.tagName !== "TABLE" && b.offsetHeight > box.offsetWidth * A4 * 0.9 && b.querySelector("img,table") && !columns(b)) blocks.splice(i--, 1, ...elements(b));
     }
-    const width = box.offsetWidth, sheets = [];
+    const width = PAGE_WIDTH, sheets = [];
     blocks.forEach((b) => b.remove());
     const marker = doc.createComment("");
     if (isBody) box.append(marker); else box.before(marker);
@@ -429,6 +439,7 @@ function paginateFrame(frame) {
   };
   let root = doc.body;
   while (elements(root).length === 1 && elements(elements(root)[0]).length) root = elements(root)[0];
+  dropPageNumbers(doc.body);
   // صفحات التصميم الأصلية تُدمج ثم تُقسم من جديد حتى لا تبقى فراغات
   const kids = elements(root);
   const isPage = (k) => elements(k).length && (/page|sheet|a4|صفحة/i.test(`${k.className} ${k.id}`) ||
@@ -470,7 +481,7 @@ function openPage(note) {
   viewerCleanup?.();
   const view = $("#viewer"), stage = el("div", "stage pagestage"), frame = pageFrame(note.body), mark = el("div", "mark"), pill = el("div", "readpill");
   let zoom = 1;
-  const resize = (by) => () => { zoom = Math.min(3, Math.max(1, zoom + by)); fitFrame(frame, zoom); };
+  const resize = (by) => () => { zoom = Math.min(3, Math.max(0.5, zoom + by)); fitFrame(frame, zoom); };
   const fit = () => fitFrame(frame, zoom);
   frame.onload = () => preparePage(frame).then(fit);
   mark.innerHTML = SCALES;

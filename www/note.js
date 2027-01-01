@@ -329,13 +329,26 @@ function cleanPage(html) {
   return "<!doctype html>" + doc.documentElement.outerHTML;
 }
 // إطار معزول: لا يعمل داخله أي سكربت
-function pageFrame(html) {
+function pageFrame(html, editable) {
   const frame = el("iframe", "pageframe");
   frame.setAttribute("sandbox", "allow-same-origin");
-  const guard = "<style>*{-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important}img{max-width:100%}</style>";
+  const guard = editable ? "<style data-app>img{max-width:100%}body{outline:0}</style>"
+    : "<style data-app>*{-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important}img{max-width:100%}</style>";
   frame.srcdoc = html.replace(/<\/head>/i, () => guard + "</head>");
   return frame;
 }
+// يزيل الهوامش حول الصفحات لتملأ الشاشة مثل PDF
+function fillSheets(doc) {
+  const set = (node, values) => Object.entries(values).forEach(([key, value]) => node.style.setProperty(key, value, "important"));
+  const sheets = [...doc.querySelectorAll("[data-sheet]")];
+  if (!sheets.length) return;
+  const width = Math.max(...sheets.map((sheet) => sheet.offsetWidth));
+  sheets.forEach((sheet) => {
+    set(sheet, { "box-sizing": "border-box", width: width + "px", "max-width": "none", "margin-left": "0", "margin-right": "0", "border-radius": "0" });
+    for (let node = sheet.parentElement; node; node = node.parentElement) set(node, { margin: "0", padding: "0", border: "0", width: width + "px", "min-width": "0", "max-width": "none" });
+  });
+}
+
 // يقسم تصميم HTML الطويل إلى صفحات A4 بنفس تنسيق صندوقه، ويعيد عدد الصفحات
 const A4 = 297 / 210;
 function paginateFrame(frame) {
@@ -381,6 +394,7 @@ function paginateFrame(frame) {
       set("box-shadow", "0 0 0 1px #c9c9d1");
       if (isBody) set("padding", "16px");
       if (style(sheet).display === "inline") set("display", "flow-root");
+      sheet.setAttribute("data-sheet", "");
       marker.before(sheet);
       // هامش أمان: تكبير الشاشة يغيّر التفاف السطور قليلاً
       sheet.dataset.pad = sheet.style.paddingBottom;
@@ -396,12 +410,16 @@ function paginateFrame(frame) {
   let root = doc.body;
   while (elements(root).length === 1 && elements(elements(root)[0]).length) root = elements(root)[0];
   const kids = elements(root), long = kids.filter(tall);
+  // صفحات جاهزة في التصميم نفسه
+  const pages = kids.length > 1 && kids.every((k) => elements(k).length && k.offsetHeight > k.offsetWidth * 1.1);
   let total = 0;
-  if (long.length && !(kids.length >= 3 && long.length < kids.length / 2)) {
+  if (pages || (long.length && !(kids.length >= 3 && long.length < kids.length / 2))) {
     total = kids.length - long.length;
+    kids.forEach((k) => long.includes(k) || k.setAttribute("data-sheet", ""));
     long.forEach((box) => (total += split(box) || 1));
-  } else if (root.scrollHeight > root.offsetWidth * A4 * 1.05) total = split(root);
+  } else total = split(root);
   total = Math.max(1, total || kids.length);
+  fillSheets(doc);
   doc.body.dataset.pages = total;
   return total;
 }
@@ -412,10 +430,13 @@ async function preparePage(frame) {
 
 // يصغّر التصميم العريض ليناسب الشاشة
 function fitFrame(frame, zoom = 1) {
-  const root = frame.contentDocument?.documentElement;
+  const doc = frame.contentDocument, root = doc?.documentElement;
   if (!root || !frame.clientWidth) return;
   root.style.zoom = 1;
-  root.style.zoom = Math.min(1, frame.clientWidth / Math.max(root.scrollWidth, frame.contentDocument.body.scrollWidth)) * zoom;
+  const sheet = doc.querySelector("[data-sheet]");
+  const width = sheet ? sheet.offsetWidth : Math.max(root.scrollWidth, doc.body.scrollWidth);
+  // الصفحة الأضيق من الشاشة تُكبَّر، والأعرض تُصغَّر
+  root.style.zoom = (sheet ? frame.clientWidth / width : Math.min(1, frame.clientWidth / width)) * zoom;
 }
 
 function openPage(note) {
@@ -438,43 +459,96 @@ function openPage(note) {
   pushLayer();
 }
 
-// استيراد ملف HTML جديد، أو استبدال ملف مذكرة موجودة
+// اختيار ملف HTML ثم فتحه في المحرر قبل النشر
 function importPage(note) {
-  const level = { year: profile.year, term: profile.term };
-  const input = el("input", "input"), title = el("input", "input"), problem = el("p", "answer");
+  const input = el("input", "input"), problem = el("p", "answer");
   Object.assign(input, { type: "file" });
-  Object.assign(title, { placeholder: "اسم المذكرة", value: note?.title || "", maxLength: 120 });
   problem.hidden = true;
-  let body = "";
   const fail = (message) => { problem.hidden = false; problem.textContent = "⚠️ " + message; };
   input.onchange = async () => {
-    body = "";
     problem.hidden = true;
     const file = input.files[0];
     if (!file) return;
     try {
       const raw = await decodeText(file);
       if (!/<[a-z!]/i.test(raw)) return fail("هذا ليس ملف HTML");
-      const clean = cleanPage(raw);
-      if (new Blob([clean]).size > PAGE_LIMIT) return fail("الملف أكبر من 900 كيلوبايت، صغّر الصور أو قسّمه");
-      body = clean;
-      if (!title.value) title.value = file.name.replace(/\.html?$/i, "");
+      const body = cleanPage(raw);
+      if (new Blob([body]).size > PAGE_LIMIT) return fail("الملف أكبر من 900 كيلوبايت، صغّر الصور أو قسّمه");
+      pageEditor(note, { title: note?.title || file.name.replace(/\.html?$/i, ""), body });
     } catch { fail("تعذر قراءة الملف"); }
+    input.value = "";
   };
-  const data = () => ({ title: title.value.trim(), body, format: "page" });
-  const save = (published) => async (e) => {
-    if (!body) return fail("اختر ملف HTML أولاً");
-    if (!data().title) return fail("اكتب اسم المذكرة");
-    e.target.disabled = true;
+  openSheet(el("h2", "", note ? "استبدال ملف المذكرة" : "مذكرة من ملف HTML"), el("p", "mute", "يفتح الملف في المحرر لتعدّله قبل النشر."), input, problem);
+}
+
+// تعديل نص الملف فوق تصميمه مباشرة
+function pageEditor(note, source = note) {
+  devSection = "notes";
+  devLevel = { year: profile.year, term: profile.term };
+  closeSheet();
+  show("editor");
+  const title = el("input", "doctitle"), frame = pageFrame(source.body, true), picker = el("div", "wpanel");
+  Object.assign(title, { placeholder: "اسم المذكرة", value: source.title || "", maxLength: 120 });
+  let originalStyle = null;
+  const doc = () => frame.contentDocument;
+  frame.onload = () => {
+    originalStyle = doc().documentElement.getAttribute("style");
+    doc().body.contentEditable = "true";
+    fitFrame(frame);
+  };
+  const run = (command, value = null) => {
+    doc().execCommand("styleWithCSS", false, true);
+    doc().execCommand(command, false, value);
+    dirty = true;
+  };
+  const remove = () => {
+    const at = doc().getSelection()?.anchorNode;
+    const block = (at?.nodeType === 3 ? at.parentElement : at)?.closest("p,h1,h2,h3,h4,h5,h6,li,tr,table,blockquote,div,img");
+    if (!block || block === doc().body) return toast("المس الجزء المراد حذفه أولاً");
+    if (!confirm(`حذف هذا الجزء؟\n${block.textContent.trim().slice(0, 80)}`)) return;
+    block.remove();
+    dirty = true;
+  };
+  const item = (icon, label, action) => {
+    const b = button("", "", action);
+    b.append(el("i", "", icon), el("span", "", label));
+    b.onmousedown = (e) => e.preventDefault();
+    return b;
+  };
+  const color = (hex, name) => { const b = item("A", name, () => run("foreColor", hex)); b.style.color = hex; return b; };
+  picker.append(item("↶", "تراجع", () => run("undo")), item("↷", "إعادة", () => run("redo")), item("B", "عريض", () => run("bold")),
+    item("U̲", "تسطير", () => run("underline")), item("🖍", "تظليل", () => run("hiliteColor", "#fff27a")),
+    color("#d0121b", "أحمر"), color("#1f55a5", "أزرق"), color("#1e8a4c", "أخضر"), color("#000000", "أسود"),
+    item("⇥", "يمين", () => run("justifyRight")), item("↔", "توسيط", () => run("justifyCenter")), item("•", "نقاط", () => run("insertUnorderedList")),
+    item("↵", "سطر جديد", () => run("insertParagraph")), item("🗑", "حذف جزء", remove));
+
+  // يحفظ التصميم كما هو دون إضافات المحرر
+  const read = () => {
+    const root = doc().documentElement.cloneNode(true);
+    root.querySelectorAll("style[data-app]").forEach((n) => n.remove());
+    root.querySelector("body").removeAttribute("contenteditable");
+    if (originalStyle === null) root.removeAttribute("style"); else root.setAttribute("style", originalStyle);
+    return { title: title.value.trim(), body: cleanPage(root.outerHTML), format: "page" };
+  };
+  const save = (published) => async () => {
+    const data = read();
+    if (!data.title) return toast("اكتب اسم المذكرة");
+    if (new Blob([data.body]).size > PAGE_LIMIT) return toast("المذكرة كبيرة جداً، صغّر الصور");
     try {
-      await db.set(`${levelPath("notes", level)}/${note?.id || "h" + Date.now()}`, { ...data(), created: note?.created || Date.now(), published });
-    } catch { e.target.disabled = false; return fail("تعذر الحفظ، تأكد من الإنترنت"); }
-    closeSheet();
-    toast(`${published ? "نُشرت" : "حُفظت كمسودة"} · ${levelName(level)}`);
-    renderSection("notes", true);
+      await db.set(`${levelPath("notes", devLevel)}/${note?.id || "h" + Date.now()}`, { ...data, created: note?.created || Date.now(), published });
+    } catch { return toast("تعذر الحفظ، تأكد من الإنترنت"); }
+    toast(`${published ? "نُشرت" : "حُفظت كمسودة"} · ${levelName(devLevel)}`);
+    closeEditor();
   };
-  openSheet(el("h2", "", note ? "استبدال ملف المذكرة" : "مذكرة من ملف HTML"), input, title, problem,
-    button("solid wide", "نشر", save(true)), button("wide ghost", "حفظ كمسودة", save(false)));
+  const top = el("div", "wbar"), bar = el("div", "wtitle"), actions = el("div", "wactions"), writer = el("div", "writer htmlwriter"), dock = el("div", "wdock");
+  bar.append(button("", "✕", () => leaveEditor() && closeEditor()), title, button("publish", "نشر", save(true)));
+  actions.append(el("p", "docstatus", "المس أي نص لتعديله"), button("", "👁 معاينة", () => openPage(read())), button("", "💾 مسودة", save(false)));
+  dock.append(picker);
+  top.append(bar, actions, dock);
+  writer.append(top, frame);
+  $("#editorBody").replaceChildren(writer);
+  dirty = true;
+  $("#editor").scrollTop = 0;
 }
 
 function noteEditor(note, seed) {
@@ -651,7 +725,8 @@ function showNote(section, level, note) {
   const done = (message) => { closeSheet(); toast(message); renderSection(section, true); };
   openSheet(el("h2", "", note.title), el("p", "mute", live ? "مذكرة منشورة" : "مسودة"),
     button("solid wide", "📖 قراءة", () => { $("#sheet").classList.remove("open"); $("#shade").hidden = true; read(); }),
-    note.format === "page" ? button("wide ghost", "⟳ استبدال الملف", () => importPage(note)) : button("wide ghost", "✎ تعديل", () => noteEditor(note)),
+    button("wide ghost", "✎ تعديل", () => (note.format === "page" ? pageEditor(note) : noteEditor(note))),
+    ...(note.format === "page" ? [button("wide ghost", "⟳ استبدال الملف", () => importPage(note))] : []),
     button("wide ghost", live ? "إخفاء عن الطلاب" : "نشر للطلاب", act(async () => { await db.set(path, { ...data, published: !live }); done(live ? "أُخفيت" : "نُشرت"); })),
     button("wide ghost", "🗑 حذف", act(async () => {
       if (!confirm(`حذف "${note.title}" نهائياً؟`)) return;

@@ -398,7 +398,7 @@ button.xcard{width:100%;text-align:start}
 /* القارئ: صفحات رأسية تملأ الشاشة */
 #viewer.reading{background:#8b8b93;transition:none}
 #viewer.reading .stage.book-pages{direction:rtl;display:block;position:relative;flex:1;padding:0;background:transparent;overflow-x:hidden;overflow-y:auto;text-align:right;scrollbar-width:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-.book-pages .slot{box-sizing:border-box;width:100%;max-width:794px;aspect-ratio:210/297;margin-inline:auto;margin-bottom:8px;overflow:hidden}
+.book-pages .slot{box-sizing:border-box;width:100%;aspect-ratio:210/297;margin-bottom:8px;overflow:hidden}
 .book-pages .slot:last-child{margin-bottom:0}
 .book-pages .paper{box-sizing:border-box;position:relative;display:flex;flex-direction:column;width:100%;height:100%;overflow:hidden;padding:8px 12px 2px;background:#fff;border:6px double #1f55a5}
 .book-pages .pbody{position:relative;z-index:1;flex:1;min-height:0;overflow:hidden;display:flow-root}
@@ -480,3 +480,7 @@ button.xcard{width:100%;text-align:start}
 #viewer>.mark svg{width:72%;max-width:390px;height:auto;aspect-ratio:200/170;flex:none}
 #viewer>.mark b{font-size:min(14vw,66px)}
 .shelfbook iframe.mini{position:absolute;top:0;right:0;width:390px;border:0;pointer-events:none}
+
+/* محرر ملف HTML */
+.htmlwriter{height:calc(100dvh - var(--top));min-height:0}
+.htmlwriter .pageframe{flex:1;min-height:0}

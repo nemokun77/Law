@@ -542,6 +542,7 @@ function pageEditor(note, source = note) {
   closeSheet();
   show("editor");
   const title = el("input", "doctitle"), frame = pageFrame(source.body, true);
+  const target = targetPicker("notes", devLevel, note?.group || "", { fixed: !!note });
   Object.assign(title, { placeholder: "اسم المذكرة", value: source.title || "", maxLength: 120 });
   let originalStyle = null;
   const doc = () => frame.contentDocument;
@@ -653,7 +654,7 @@ function pageEditor(note, source = note) {
     if (!data.title) return toast("اكتب اسم المذكرة");
     if (new Blob([data.body]).size > PAGE_LIMIT) return toast("المذكرة كبيرة جداً، صغّر الصور");
     try {
-      await db.set(`${levelPath("notes", devLevel)}/${note?.id || "h" + Date.now()}`, { ...data, created: note?.created || Date.now(), published });
+      await db.set(`${levelPath("notes", devLevel)}/${note?.id || "h" + Date.now()}`, { ...data, ...noteMeta(note, target, published) });
     } catch { return toast("تعذر الحفظ، تأكد من الإنترنت"); }
     toast(`${published ? "نُشرت" : "حُفظت كمسودة"} · ${levelName(devLevel)}`);
     closeEditor();
@@ -663,7 +664,7 @@ function pageEditor(note, source = note) {
   actions.append(el("p", "docstatus", "المس أي نص لتعديله"), button("", "👁 معاينة", () => openPage(read())), button("", "💾 مسودة", save(false)));
   dock.append(tabs, panel);
   top.append(bar, actions, dock);
-  writer.append(top, frame, picture);
+  writer.append(top, targetBox(target), frame, picture);
   $("#editorBody").replaceChildren(writer);
   dirty = true;
   $("#editor").scrollTop = 0;
@@ -677,6 +678,7 @@ function noteEditor(note, seed) {
   const draft = note || seed ? null : store.get("noteDraft");
   const source = note || seed || draft || {};
   const title = el("input", "doctitle"), doc = el("div", "doc"), status = el("p", "docstatus");
+  const target = targetPicker("notes", devLevel, note?.group || "", { fixed: !!note });
   Object.assign(title, { placeholder: "مذكرة بدون عنوان", value: source.title || "", maxLength: 120 });
   doc.contentEditable = "true";
   doc.dir = "rtl";
@@ -803,7 +805,7 @@ function noteEditor(note, seed) {
     if (!data.title || !(doc.textContent.trim() || doc.querySelector("img"))) return toast("اكتب اسم المذكرة ونصها");
     if (new Blob([data.body]).size > 900000) return toast("المذكرة كبيرة جداً، قلل الصور أو قسمها");
     try {
-      await db.set(`${levelPath("notes", devLevel)}/${note?.id || "t" + Date.now()}`, { ...data, created: note?.created || Date.now(), published });
+      await db.set(`${levelPath("notes", devLevel)}/${note?.id || "t" + Date.now()}`, { ...data, ...noteMeta(note, target, published) });
     } catch { return toast("تعذر الحفظ، تأكد من الإنترنت"); }
     clearTimeout(timer);
     if (!note) store.set("noteDraft", null);
@@ -818,13 +820,21 @@ function noteEditor(note, seed) {
   bar.append(button("", "✕", () => leaveEditor() && closeEditor()), title, button("publish", "نشر", save(true)));
   top.append(bar, actions, dock);
   const sheet = el("div", "wsheet");
-  sheet.append(doc);
+  sheet.append(targetBox(target), doc);
   const writer = el("div", "writer");
   writer.append(top, sheet, picker);
   $("#editorBody").replaceChildren(writer);
   count();
   dirty = false;
   $("#editor").scrollTop = 0;
+}
+
+const noteMeta = (note, target, published) => ({ created: note?.created || Date.now(), published, group: target.group(),
+  publishedAt: note && note.published !== false ? note.publishedAt || note.created : Date.now() });
+function targetBox(target) {
+  const box = el("details", "targetbox");
+  box.append(el("summary", "", "📍 الفرقة والترم والقسم"), target.node);
+  return box;
 }
 
 function showNote(section, level, note) {
@@ -845,7 +855,8 @@ function showNote(section, level, note) {
     button("solid wide", "📖 قراءة", () => { $("#sheet").classList.remove("open"); $("#shade").hidden = true; read(); }),
     button("wide ghost", "✎ تعديل", () => (note.format === "page" ? pageEditor(note) : noteEditor(note))),
     ...(note.format === "page" ? [button("wide ghost", "⟳ استبدال الملف", () => importPage(note))] : []),
-    button("wide ghost", live ? "إخفاء عن الطلاب" : "نشر للطلاب", act(async () => { await db.set(path, { ...data, published: !live }); done(live ? "أُخفيت" : "نُشرت"); })),
+    button("wide ghost", live ? "إخفاء عن الطلاب" : "نشر للطلاب", act(async () => { await db.set(path, { ...data, published: !live, ...(live ? {} : { publishedAt: Date.now() }) }); done(live ? "أُخفيت" : "نُشرت"); })),
+    groupSelect(section, level, note),
     button("wide ghost", "🗑 حذف", act(async () => {
       if (!confirm(`حذف "${note.title}" نهائياً؟`)) return;
       await db.del(path);

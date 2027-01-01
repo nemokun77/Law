@@ -52,8 +52,10 @@ async function startSession() {
   // لا يقرأ هذا المستند إلا حساب المشرف حسب قواعد Firestore
   isAdmin = !native || (await db.get("admin/check").then(() => true, () => false));
   updateFab();
-  if (isAdmin) render();
+  render();
   loadNews();
+  loadUsage();
+  checkUpdate();
 }
 
 function emptyBox(head, note) {
@@ -251,13 +253,15 @@ function examForm(exam) {
   const [mixLine, mix] = toggle("ترتيب عشوائي للأسئلة", !!source?.shuffle);
   const [liveLine, live] = toggle("ظاهر للطلاب", source ? source.published !== false : true);
   const summary = el("p", "summary");
+  let target = null;
   const isPast = devSection === "exams";
   const kind = kindPicker(source?.kind, () => changed());
   const examYear = field("input", { placeholder: "سنة الامتحان مثل 2025 (اختياري)", value: source?.examYear || "", maxLength: 20 });
   const list = el("div");
 
   const data = () => ({ title: title.value.trim(), minutes: Math.max(0, Math.round(+minutes.value || 0)), shuffle: mix.checked,
-    published: live.checked, questions, created: exam?.created || Date.now(),
+    published: live.checked, questions, created: exam?.created || Date.now(), group: target?.group() ?? source?.group ?? "",
+    publishedAt: exam && exam.published !== false ? exam.publishedAt || exam.created : Date.now(),
     ...(isPast ? { kind: kind.dataset.value, examYear: examYear.value.trim() } : {}) });
   const changed = () => {
     dirty = true;
@@ -363,22 +367,13 @@ function examForm(exam) {
   [mix, live].forEach((n) => (n.onchange = changed));
   const settings = el("div", "panel");
   settings.append(el("h3", "", (exam ? "تعديل · " : "جديد · ") + (isPast ? "امتحان سابق" : "أسئلة تدريبية")), title, ...(isPast ? [el("p", "mute", "نوع الامتحان"), kind, examYear] : []), minutes, mixLine, liveLine);
-  // وجهة النشر ظاهرة وقابلة للتغيير داخل المحرر
-  if (!exam) {
-    const target = el("div");
-    const drawTarget = () => target.replaceChildren(el("p", "mute", "سيظهر لطلاب:"), ...[["year", YEARS, "الفرقة"], ["term", TERMS, "الترم"]].map(([key, names, label]) => {
-      const seg = el("div", "switch");
-      names.forEach((name, i) => seg.append(button(level[key] === i ? "on" : "", `${label} ${name}`, () => {
-        level[key] = devLevel[key] = i;
-        path = examsPath(level.year, level.term);
-        drawTarget();
-        changed();
-      })));
-      return seg;
-    }));
-    drawTarget();
-    settings.append(target);
-  }
+  // وجهة النشر والمادة
+  target = targetPicker(devSection, level, source?.group || "", { fixed: !!exam, onchange: () => {
+    Object.assign(devLevel, level);
+    path = examsPath(level.year, level.term);
+    changed();
+  } });
+  settings.append(target.node);
   body.replaceChildren(summary, settings, list, add, bulk, bar);
   draw();
   dirty = false;
@@ -656,6 +651,8 @@ function onBack() {
   if (history.state?.layer || $("#sheet").classList.contains("open") || $("#drawer").classList.contains("open") || !$("#viewer").hidden) return closeSheet();
   if (!$("#editor").hidden) return leaveEditor() && closeEditor();
   if (!$("#dev").hidden) return leaveDev();
+  const section = SECTION_OF[tab];
+  if (!$("#main").hidden && opened[section] !== undefined) { delete opened[section]; return renderSection(section, true); }
   if (!$("#main").hidden && tab !== 2) return go(2);
   if (Date.now() - exitAt < 2000) return native && window.Capacitor.nativePromise("App", "exitApp", {});
   exitAt = Date.now();

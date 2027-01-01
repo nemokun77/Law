@@ -62,6 +62,7 @@ function openDrawer() {
   $("#drawer").replaceChildren(head,
     item("🏆", "النتائج", openResults),
     item("👤", "الملف الشخصي", openProfile),
+    item("⬇", pendingUpdate ? "تحديث جديد متاح ●" : "تحديث التطبيق", openUpdate),
     ...(isAdmin ? [item("⚙️", "صفحة المطور", () => { closeSheet(); openDev(); })] : []),
     item("⎋", "تسجيل الخروج", logout));
   $("#shade").hidden = false;
@@ -79,6 +80,9 @@ async function logout() {
   $("#news").replaceChildren();
   isAdmin = false;
   listCache.clear();
+  stopWatching();
+  resetAi();
+  Object.keys(opened).forEach((k) => delete opened[k]);
   $("#chat").replaceChildren();
   updateFab();
   show("login");
@@ -107,7 +111,7 @@ async function openResults() {
   draw(local);
   try {
     const cloud = await db.list(`users/${user.uid}/results`);
-    if (cloud.length) draw({ ...local, ...Object.fromEntries(cloud.map((r) => [r.examId, r])) });
+    if (cloud.some((r) => r.examId)) draw({ ...local, ...Object.fromEntries(cloud.filter((r) => r.examId).map((r) => [r.examId, r])) });
   } catch {}
 }
 
@@ -117,6 +121,7 @@ function updateFab() { $("#fab").hidden = !isAdmin || !SECTION_OF[tab]; }
 // يعرض المحفوظ فوراً ثم يحدّثه في الخلفية دون وميض
 async function renderSection(section, force = false) {
   if (!section || !profile) return;
+  watchLevel();
   const box = page(section === "questions" ? "qa" : section);
   const level = { year: profile.year, term: profile.term };
   const path = levelPath(section, level);
@@ -127,7 +132,8 @@ async function renderSection(section, force = false) {
   else box.replaceChildren(heading(SECTIONS[section][0], ""), el("div", "skeleton"), el("div", "skeleton"));
   if (!cached) box.dataset.sign = "";
   try {
-    const items = (await db.list(path)).sort((a, b) => b.created - a.created);
+    const [list] = await Promise.all([db.list(path), groupKind(section) ? loadGroups(level).catch(() => []) : null]);
+    const items = list.sort((a, b) => b.created - a.created);
     if (section === "notes") {
       if (!items.length && offline.length && !navigator.onLine) return;
       syncNotes(path, items);
@@ -136,32 +142,65 @@ async function renderSection(section, force = false) {
     if (request === requests[section]) drawSection(box, section, level, items);
   } catch {
     if (request === requests[section] && !cached)
-      box.replaceChildren(heading(SECTIONS[section][0], ""), emptyBox("تعذر التحميل", "تأكد من الإنترنت ثم افتح الخانة مرة أخرى"));
+      box.replaceChildren(heading(SECTIONS[section][0], ""), emptyBox("تعذر التحميل", "تأكد من الإنترنت ثم اضغط زر التحديث"));
   }
 }
 
 function drawSection(box, section, level, all, force) {
   const [head, word, note] = SECTIONS[section];
   const items = all.filter((i) => (isAdmin || i.published !== false) && (i.questions || i.chunks || i.answer || i.body));
-  const sign = JSON.stringify([section, level, isAdmin, items.map((i) => [i.id, i.title, i.questions?.length, i.kind, i.examYear, i.published, i.body, i.cover?.length, i.pages, store.get("saved:" + i.id), section === "notes" && savedNotes(levelPath(section, level)).some((n) => n.id === i.id)])]);
+  const kindOf = groupKind(section), groups = kindOf ? groupsOf(level, kindOf) : [];
+  navDot(section, items);
+  const sign = JSON.stringify([section, level, isAdmin, opened[section], groups.map((g) => [g.id, g.name, g.order]),
+    items.map((i) => [i.id, i.title, i.group, isNew(i), i.questions?.length, i.kind, i.examYear, i.published, i.body, i.cover?.length, i.pages, store.get("saved:" + i.id), section === "notes" && savedNotes(levelPath(section, level)).some((n) => n.id === i.id)])]);
   if (!force && box.dataset.sign === sign) return;
   box.dataset.sign = sign;
   box.replaceChildren(heading(head, items.length ? items.length + " عنصر" : ""), el("p", "mute", note));
-  if (!items.length) return box.append(emptyBox(`لا توجد ${word} بعد`, `الفرقة ${YEARS[level.year]} · الترم ${TERMS[level.term]}`));
+  const add_ = isAdmin && kindOf ? button("addgroup", `＋ ${groupWord(kindOf)} جديد${kindOf === "notes" ? "" : "ة"}`, async () => {
+    if (await createGroup(level, kindOf)) renderSection(section, true);
+  }) : null;
+  if (!items.length && !groups.length) {
+    box.append(emptyBox(`لا توجد ${word} بعد`, `الفرقة ${YEARS[level.year]} · الترم ${TERMS[level.term]}`));
+    if (add_) box.append(add_);
+    return;
+  }
   const shelf = section === "books" || section === "notes";
-  const list = el("div", shelf ? "shelf" : "grid");
-  const add = (shown) => list.replaceChildren(...(shown.length ? shown.map((item, i) => {
-    const open = () => (item.body ? showNote(section, level, item) : !item.questions ? openItem(section, level, item) : isAdmin ? manageQuiz(section, level, item) : takeExam(item, section));
-    if (shelf) return coverCard(section, level, item, open);
+  const card = (item, i) => {
+    const open = () => {
+      markSeen(section, item);
+      if (item.body) return showNote(section, level, item);
+      if (!item.questions) return openItem(section, level, item);
+      return isAdmin ? manageQuiz(section, level, item) : takeExam(item, section);
+    };
+    if (shelf) {
+      const made = coverCard(section, level, item, open);
+      if (isNew(item)) made.querySelector(".art").append(freshTag());
+      return made;
+    }
     let sub = store.get("saved:" + item.id) ? "PDF · ✓ محفوظ" : item.answer ? "سؤال وإجابة" : "PDF";
     if (item.questions) {
       const best = store.get(`score:${user.uid}:${item.id}`);
       sub = [item.published === false && "○ مسودة", item.examYear, `${item.questions.length} سؤال`, item.minutes && `${item.minutes} دقيقة`, best !== null && `أفضل ${best}%`].filter(Boolean).join(" · ");
     }
-    const card = row(i, item.title, sub, open);
-    if (KINDS[item.kind]) card.querySelector("h3").prepend(el("span", "tag " + item.kind, KINDS[item.kind]));
-    return card;
-  }) : [el("p", "noresult", "لا توجد نتائج مطابقة")]));
+    const made = row(i, item.title, sub, open);
+    if (KINDS[item.kind]) made.querySelector("h3").prepend(el("span", "tag " + item.kind, KINDS[item.kind]));
+    if (isNew(item)) made.querySelector("h3").prepend(freshTag());
+    return made;
+  };
+  const grid = (list, cls = shelf ? "shelf" : "grid") => {
+    const node = el("div", cls);
+    node.append(...list.map(card));
+    return node;
+  };
+  // المحتوى بلا قسم أو لقسم محذوف يظهر تحت «أخرى»
+  const inGroup = (list, id) => list.filter((x) => (id ? x.group === id : !groups.some((g) => g.id === x.group)));
+  const title = (group, count) => {
+    const line = el("div", "grouphead");
+    line.append(el("h3", "", group?.name || "أخرى"), el("span", "", String(count)));
+    if (group && isAdmin) line.append(button("", "✎", () => manageGroup(level, group)));
+    return line;
+  };
+  const content = el("div");
 
   let kind = "";
   const search = el("label", "search"), input = el("input");
@@ -169,10 +208,39 @@ function drawSection(box, section, level, all, force) {
   const apply = () => {
     const words = plain(input.value).split(" ").filter(Boolean);
     queries[section] = input.value;
-    add(items.filter((x) => {
+    const shown = items.filter((x) => {
       const text = plain([x.title, x.examYear, x.answer, ...(x.questions || []).map((q) => q.q)].filter(Boolean).join(" "));
       return (!kind || x.kind === kind) && words.every((w) => text.includes(w));
+    });
+    const none = () => el("p", "noresult", words.length ? "لا توجد نتائج مطابقة" : "لا يوجد محتوى هنا بعد");
+    if (words.length || !groups.length) return content.replaceChildren(shown.length ? grid(shown) : none());
+    if (section === "notes") {
+      const rest = inGroup(shown, "");
+      content.replaceChildren(...[...groups, ...(rest.length ? [null] : [])].flatMap((group) => {
+        const list = group ? inGroup(shown, group.id) : rest;
+        if (!list.length && !isAdmin) return [];
+        return [title(group, list.length), list.length ? grid(list, "shelf hshelf") : el("p", "noresult", "القسم فارغ")];
+      }));
+      if (!content.childElementCount) content.append(none());
+      return;
+    }
+    // المواد أولاً، ثم محتوى المادة المختارة
+    const current = opened[section];
+    if (current !== undefined) {
+      const group = groups.find((g) => g.id === current), list = inGroup(shown, current);
+      content.replaceChildren(button("back", "→ كل المواد", () => { delete opened[section]; renderSection(section, true); }),
+        title(group, list.length), list.length ? grid(list) : none());
+      return;
+    }
+    const subjects = el("div", "subjects");
+    subjects.append(...[...groups, ...(inGroup(items, "").length ? [null] : [])].map((group) => {
+      const list = inGroup(shown, group?.id || "");
+      const tile = button("subject", "", () => { opened[section] = group?.id || ""; renderSection(section, true); });
+      tile.append(el("i", "", (group?.name || "…").trim()[0]), el("strong", "", group?.name || "أخرى"), el("small", "", `${list.length} ${word}`));
+      if (list.some(isNew)) tile.append(freshTag());
+      return tile;
     }));
+    content.replaceChildren(subjects);
   };
   input.oninput = apply;
   search.append(el("i", "", "🔍"), input);
@@ -187,7 +255,8 @@ function drawSection(box, section, level, all, force) {
     box.append(filter);
   }
   apply();
-  box.append(list);
+  box.append(content);
+  if (add_) box.append(add_);
 }
 
 /* ===== البحث ===== */
@@ -320,7 +389,7 @@ async function loadFile(path, item, progress) {
       progress(Math.round((++done / item.chunks) * 100));
     }
   };
-  await Promise.all([worker(), worker(), worker()]);
+  await Promise.all(Array.from({ length: 6 }, worker));
   const data = parts.join("");
   if (native) await fsCall("writeFile", { path: `files/${item.id}.pdf`, data, directory: "DATA", recursive: true });
   else memoryFiles.set(item.id, data);
@@ -346,6 +415,7 @@ async function removeItem(path, item) {
   for (let i = 0; i < (item.chunks || 0); i++) await db.del(`${path}/chunks/${i}`);
   await db.del(path);
   await deleteSaved(item);
+  if (path.includes("/books/")) await dropBookText(path.split("/books/")[0], item.id).catch(() => {});
 }
 
 function manageQuiz(section, level, item) {
@@ -357,13 +427,14 @@ function manageQuiz(section, level, item) {
   const target = el("select", "input");
   target.append(new Option("📑 نسخ إلى فرقة أخرى...", ""), ...LEVELS.map((l, i) => new Option(levelName(l), i)));
   target.onchange = act(async () => {
-    await db.set(`${levelPath(section, LEVELS[target.value])}/e${Date.now()}`, { ...data, created: Date.now(), published: false });
+    await db.set(`${levelPath(section, LEVELS[target.value])}/e${Date.now()}`, { ...data, group: "", created: Date.now(), published: false });
     done("تم النسخ كمسودة");
   });
   openSheet(el("h2", "", item.title), el("p", "mute", `${item.questions.length} سؤال · ${live ? "منشور" : "مسودة"}`),
     button("solid wide", "▶ حل / تجربة", () => takeExam(item, null, true)),
     button("wide ghost", "✎ تعديل", () => openEditor(section, item)),
-    button("wide ghost", live ? "إخفاء عن الطلاب" : "نشر للطلاب", act(async () => { await db.set(path, { ...data, published: !live }); done(live ? "أُخفي" : "نُشر"); })),
+    button("wide ghost", live ? "إخفاء عن الطلاب" : "نشر للطلاب", act(async () => { await db.set(path, { ...data, published: !live, ...(live ? {} : { publishedAt: Date.now() }) }); done(live ? "أُخفي" : "نُشر"); })),
+    groupSelect(section, level, item),
     target,
     button("wide ghost", "🗑 حذف", act(async () => {
       if (!confirm(`حذف "${item.title}" نهائياً؟`)) return;
@@ -407,6 +478,8 @@ function openItem(section, level, item) {
       button("solid wide", "📖 قراءة", run((data) => { refresh(); return readPdf(item, data); })),
       button("wide ghost", "⬇ تنزيل في التطبيق والهاتف", run(refresh, true)));
   }
+  if (isAdmin && item.chunks && section === "books") nodes.push(button("wide ghost", "🤖 تجهيز للمساعد الذكي", () => prepareBook(level, item)));
+  if (isAdmin && groupKind(section)) nodes.push(groupSelect(section, level, item));
   if (isAdmin) nodes.push(button("wide ghost", "🗑 حذف للجميع (مشرف)", async () => {
     if (!confirm(`حذف "${item.title}" لجميع الطلاب؟`)) return;
     try { await removeItem(path, item); closeSheet(); toast("تم الحذف"); renderSection(section); } catch { toast("تعذر الحذف"); }
@@ -537,15 +610,9 @@ function addForm(section) {
   Object.assign(file, { type: "file", accept: "application/pdf" });
   Object.assign(examYear, { placeholder: "سنة الامتحان (اختياري)", maxLength: 20 });
   file.onchange = () => { if (!title.value && file.files[0]) title.value = file.files[0].name.replace(/\.pdf$/i, ""); };
-  const pickers = el("div");
-  const drawPickers = () => pickers.replaceChildren(...[["year", YEARS, "الفرقة"], ["term", TERMS, "الترم"]].map(([key, names, label]) => {
-    const seg = el("div", "switch");
-    names.forEach((name, i) => seg.append(button(level[key] === i ? "on" : "", `${label} ${name}`, () => { level[key] = i; drawPickers(); })));
-    return seg;
-  }));
-  drawPickers();
+  const target = targetPicker(section, level);
   const save = el("button", "solid wide", "رفع ونشر");
-  form.append(pickers, file, title, ...(section === "exams" ? [el("p", "mute", "نوع الامتحان"), kind, examYear] : []), save);
+  form.append(target.node, file, title, ...(section === "exams" ? [el("p", "mute", "نوع الامتحان"), kind, examYear] : []), save);
   form.onsubmit = async (event) => {
     event.preventDefault();
     const picked = file.files[0], name = title.value.trim();
@@ -557,7 +624,7 @@ function addForm(section) {
     let uploaded = 0;
     try {
       const data = await readBase64(picked);
-      const item = { ...(await pdfCover(data)), title: name, created: Date.now(), size: picked.size, chunks: Math.ceil(data.length / CHUNK),
+      const item = { ...(await pdfCover(data)), title: name, created: Date.now(), publishedAt: Date.now(), group: target.group(), size: picked.size, chunks: Math.ceil(data.length / CHUNK),
         ...(section === "exams" ? { kind: kind.dataset.value, examYear: examYear.value.trim() } : {}) };
       for (let i = 0; i < item.chunks; i++) {
         save.textContent = `جارٍ الرفع ${Math.round((i / item.chunks) * 100)}%`;
@@ -565,9 +632,12 @@ function addForm(section) {
         uploaded++;
       }
       await db.set(path, item);
-      closeSheet();
+      // إغلاق النافذة ثم فتح أخرى فوراً يلغي الثانية، لذلك تبقى مفتوحة للكتب
+      if (section !== "books") closeSheet();
       toast("تم النشر");
       renderSection(section);
+      // كتب الكلية تُجهَّز للمساعد الذكي تلقائياً
+      if (section === "books") prepareBook(level, { ...item, id: path.split("/").pop() }, data);
     } catch (e) {
       for (let i = 0; i < uploaded; i++) db.del(`${path}/chunks/${i}`).catch(() => {});
       save.disabled = false;

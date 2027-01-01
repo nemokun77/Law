@@ -17,6 +17,7 @@ const I = {
   sliders: "M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4",
   up: "M12 19V5M6 11l6-6 6 6",
   dots: "M12 5h.01M12 12h.01M12 19h.01",
+  sync: "M20 11a8 8 0 00-14-4L4 9M4 4v5h5M4 13a8 8 0 0014 4l2-2M20 20v-5h-5",
 };
 $$("[data-i]").forEach((n) => n.insertAdjacentHTML("afterbegin", `<svg viewBox="0 0 24 24"><path d="${I[n.dataset.i]}"/></svg>`));
 
@@ -132,7 +133,7 @@ $$("nav button").forEach((b) => (b.onclick = () => { buzz(); go(+b.dataset.tab);
 
 let start = null;
 
-$("#pager").addEventListener("touchstart", (e) => (start = e.target.closest(".chips") ? null : e.touches[0]), { passive: true });
+$("#pager").addEventListener("touchstart", (e) => (start = e.target.closest(".chips, .hshelf, .switch") ? null : e.touches[0]), { passive: true });
 $("#pager").addEventListener("touchend", (e) => {
   if (!start) return;
   const dx = e.changedTouches[0].clientX - start.clientX, dy = e.changedTouches[0].clientY - start.clientY;
@@ -174,20 +175,6 @@ function render() {
   Object.keys(SECTIONS).forEach(renderSection);
 }
 
-function message(text, who) {
-  const m = el("div", "msg " + who, text);
-  $("#chat").append(m);
-  m.scrollIntoView({ behavior: "smooth", block: "center" });
-}
-function ask(text) {
-  message(text, "me");
-  const typing = el("div", "msg bot typing");
-  typing.append(el("i"), el("i"), el("i"));
-  $("#chat").append(typing);
-  typing.scrollIntoView({ behavior: "smooth", block: "center" });
-  setTimeout(() => { typing.remove(); message("هذا رد تجريبي. في المرحلة القادمة سأجيبك اعتماداً على كتب التطبيق.", "bot"); }, 900);
-}
-$$("[data-ask]").forEach((b) => (b.onclick = () => ask(b.dataset.ask)));
 // خانة الإرسال تكبر مع النص
 const field_ = $("#ask"), sendButton = $("#composer button");
 const grow = () => {
@@ -205,8 +192,6 @@ $("#composer").onsubmit = (e) => {
   field_.value = "";
   grow();
 };
-
-if (native) firebase("getCurrentUser").then((r) => r.user && enter(r.user)).catch(() => {});
 
 // ميل ثلاثي الأبعاد يتبع الإصبع
 if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {

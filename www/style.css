@@ -532,3 +532,35 @@ button.xcard{width:100%;text-align:start}
 .score.low{background:radial-gradient(#fff 59%,transparent 61%),conic-gradient(#d0121b calc(var(--p)*1%),#dfe0e8 0)}
 .score b{font-size:1.9rem}
 #sheet.exam>#sheetBody{max-width:720px;margin-inline:auto}
+
+/* أقسام المذكرات ومواد الامتحانات */
+.grouphead{display:flex;align-items:center;gap:8px;margin:20px 0 10px;padding-bottom:6px;border-bottom:2px solid var(--ink)}
+.grouphead h3{flex:1;margin:0;font-size:1rem;text-align:start}
+.grouphead span{min-width:26px;padding:2px 8px;border-radius:99px;background:var(--ink);color:#fff;font-size:.68rem;text-align:center}
+.grouphead button{width:34px;height:34px;border:1.5px solid var(--ink);border-radius:50%;background:#fff;font:inherit}
+.shelf.hshelf{display:flex;overflow-x:auto;gap:12px;padding:4px 2px 12px;scroll-snap-type:x proximity;scrollbar-width:none}
+.shelf.hshelf>*{flex:0 0 clamp(128px,36vw,180px);scroll-snap-align:start}
+.subjects{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px;margin-top:8px}
+.subject{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:16px;border:1.5px solid var(--ink);border-radius:22px;background:#fff;box-shadow:0 5px 0 #0a0a0d;font:inherit;text-align:start;color:var(--ink)}
+.subject i{width:44px;height:44px;display:grid;place-items:center;border-radius:15px;background:var(--ink);color:#fff;font-style:normal;font-weight:800;font-size:1.1rem}
+.subject strong{font-size:.9rem;overflow-wrap:anywhere}
+.subject small{color:#6b6b76;font-size:.68rem}
+.subject:active{transform:translateY(4px);box-shadow:none}
+.addgroup,.back{display:block;margin:16px auto 0;padding:10px 18px;border:1.5px dashed var(--ink);border-radius:99px;background:#fff;font:inherit;font-size:.8rem;font-weight:700}
+.back{margin:10px 0 0;border-style:solid}
+.fresh{display:inline-block;margin-inline-end:6px;padding:1px 10px;border-radius:99px;background:#14a44d;color:#fff;font-size:.65rem;font-weight:800;line-height:1.8}
+.art .fresh{position:absolute;top:6px;inset-inline-start:6px;z-index:3;margin:0;box-shadow:0 3px 8px #0004}
+.subject .fresh{position:absolute;top:10px;inset-inline-end:10px;margin:0}
+.news-dot{position:relative}
+.news-dot::after{content:"";position:absolute;top:4px;inset-inline-end:8px;width:10px;height:10px;border-radius:50%;background:#14a44d;border:2px solid #fff}
+#refresh{margin-inline-start:auto}
+#refresh.spin svg{animation:turn 1s linear infinite}
+@keyframes turn{to{transform:rotate(360deg)}}
+.target .switch,.target select{margin-top:8px}
+.target select{display:block;width:100%}
+.targetbox{flex:none;margin:8px 10px;padding:8px 12px;border:1.5px solid var(--ink);border-radius:16px;background:#fff;max-height:46vh;overflow:auto}
+.targetbox summary{font-size:.8rem;font-weight:800}
+#quota{text-align:center;margin:12px 0 0;font-weight:700}
+.msg.bot{white-space:pre-wrap}
+.page>div,.page>.addgroup,.page>.back,.page>.search{grid-column:1/-1}
+.addgroup{height:auto;align-self:start;justify-self:center}

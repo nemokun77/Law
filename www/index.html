@@ -28,6 +28,7 @@
   <header>
     <button id="avatar" aria-label="الملف الشخصي"></button>
     <div class="who"><strong id="hello"></strong><small id="level"></small></div>
+    <button id="refresh" class="icon" aria-label="تحديث" data-i="sync"></button>
     <button id="settings" class="icon" aria-label="القائمة" data-i="dots"></button>
   </header>
   <div id="pager">
@@ -37,13 +38,14 @@
       <div id="news"></div>
       <div class="orb"><i></i><i></i><b></b></div>
       <h2>كيف أساعدك؟</h2>
-      <p class="mute">سأعتمد على كتب التطبيق · تجريبي الآن</p>
+      <p class="mute">أجيب من كتب الكلية المرفوعة لفرقتك فقط</p>
       <div class="bento">
         <button data-ask="لخّص لي فصلاً من كتاب"><span data-i="book"></span>لخّص لي فصلاً</button>
         <button data-ask="اشرح لي مصطلحاً قانونياً"><span data-i="spark"></span>اشرح مصطلحاً</button>
         <button data-ask="اختبرني في المادة"><span data-i="exam"></span>اختبرني</button>
         <button data-ask="راجع معي قبل الامتحان"><span data-i="note"></span>مراجعة سريعة</button>
       </div>
+      <p id="quota" class="mute small"></p>
       <div id="chat" aria-live="polite"></div>
     </div>
     <div class="page" data-page="exams"></div>
@@ -81,9 +83,6 @@
 <div id="sheet" role="dialog" aria-modal="true"><div class="grab"></div><div id="sheetBody"></div></div>
 <div id="toast" role="status"></div>
 <script src="vendor/pdf.min.js"></script>
-<script src="app.js"></script>
-<script src="admin.js"></script>
-<script src="content-admin.js"></script>
-<script src="note.js"></script>
+<script src="boot.js"></script>
 </body>
 </html>

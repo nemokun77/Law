@@ -650,3 +650,15 @@ button.xcard{width:100%;text-align:start}
 
 .autostatus{margin:8px 0 2px;font-size:.72rem;font-weight:700;color:#1f55a5;overflow-wrap:anywhere}
 .autolevel{margin:2px 0;font-size:.68rem;color:#73737d}
+
+.dialog .box{width:min(92%,380px);max-height:80vh;overflow-y:auto;padding:20px;border:1.5px solid var(--ink);border-radius:24px;background:#fff;color:var(--ink);text-align:center;box-shadow:0 20px 50px #0005}
+.dialog .box h3{margin:0 0 16px;font-size:1rem;line-height:1.7;overflow-wrap:anywhere;text-shadow:none}
+.dialog .options{display:flex;flex-direction:column;gap:8px}
+.dialog .options button{margin:0;padding:13px;border:1.5px solid #ddd;border-radius:14px;background:#fff;color:var(--ink);font:inherit}
+.dialog .options button.on{background:var(--ink);border-color:var(--ink);color:#fff}
+select[data-skinned]{display:none!important}
+button.input.picker{display:block;width:100%;text-align:center;cursor:pointer}
+.ticket.solved,.step.solved{opacity:.55;filter:grayscale(1);box-shadow:none}
+.donemark{position:absolute;top:44%;left:50%;transform:translate(-50%,-50%) rotate(-10deg);padding:5px 14px;border:2px solid var(--ink);border-radius:10px;background:#fff;color:var(--ink);font-size:.8rem;font-weight:800;white-space:nowrap}
+.msg.bot{white-space:pre-wrap;text-align:start}
+.useline{display:flex;justify-content:space-between;gap:10px;margin:7px 0;font-size:.82rem}

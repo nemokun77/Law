@@ -100,7 +100,7 @@ function takeExam(exam, section, preview = false) {
   const head = (title, note) => {
     const top = el("div", "examhead"), name = el("div");
     name.append(el("strong", "", title), el("small", "", note));
-    top.append(button("", "✕", () => { if (done || !answers.some((x) => x !== undefined && x !== "") || confirm("الخروج يلغي إجاباتك، متأكد؟")) closeSheet(); }), name);
+    top.append(button("", "✕", async () => { if (done || !answers.some((x) => x !== undefined && x !== "") || await askConfirm("الخروج يلغي إجاباتك، متأكد؟", { ok: "خروج" })) closeSheet(); }), name);
     if (end && !done) top.append(timer);
     return top;
   };
@@ -136,10 +136,10 @@ function takeExam(exam, section, preview = false) {
     const last = index === questions.length - 1, move = el("div", "examnav");
     const previous = button("wide ghost", "السابق", () => { index--; step(); });
     previous.disabled = !index;
-    move.append(previous, button("solid wide", last ? "إنهاء وتصحيح" : "التالي", () => {
+    move.append(previous, button("solid wide", last ? "إنهاء وتصحيح" : "التالي", async () => {
       if (!last) { index++; return step(); }
       const left = questions.filter((q, i) => !answered(i)).length;
-      if (!left || confirm(`لم تجب على ${left} سؤال، إنهاء الآن؟`)) result();
+      if (!left || await askConfirm(`لم تجب على ${left} سؤال، إنهاء الآن؟`, { ok: "إنهاء" })) result();
     }));
     nodes.push(move);
     $("#sheetBody").replaceChildren(...nodes);
@@ -229,14 +229,14 @@ function parseQuestions(text) {
   }).filter(Boolean);
 }
 
-function examForm(exam) {
+async function examForm(exam) {
   show("editor");
   const body = $("#editorBody");
   const level = { ...devLevel };
   let path = examsPath(level.year, level.term);
   const draftKey = `draft:${path}:${exam?.id || "new"}`;
   const saved = store.get(draftKey);
-  const source = saved && confirm("توجد مسودة محفوظة تلقائياً. استعادتها؟") ? saved : exam;
+  const source = saved && await askConfirm("توجد مسودة محفوظة تلقائياً. استعادتها؟", { ok: "استعادة", no: "لا" }) ? saved : exam;
   let questions = structuredClone(source?.questions || []).map((q) => ({ ...q, type: typeOf(q) }));
   const blank = (type) => ({ type, q: "", points: 1, answer: 0, options: type === "tf" ? ["صح", "خطأ"] : type === "mcq" ? ["", "", "", ""] : [] });
   if (!questions.length) questions = [blank("mcq")];
@@ -282,7 +282,7 @@ function examForm(exam) {
       top.append(el("b", "", String(i + 1)), el("span", "", TYPES[q.type]),
         button("mini", "↑", () => move(-1)), button("mini", "↓", () => move(1)),
         button("mini", "⧉", () => { questions.splice(i + 1, 0, structuredClone(q)); draw(); }),
-        button("mini", "✕", () => { if (confirm("حذف السؤال؟")) { questions.splice(i, 1); draw(); } }));
+        button("mini", "✕", async () => { if (await askConfirm("حذف السؤال؟", { ok: "حذف" })) { questions.splice(i, 1); draw(); } }));
       const bind = (node, key) => { node.value = q[key] || ""; node.oninput = () => { q[key] = node.value; changed(); }; return node; };
       card.append(top, bind(field("textarea", { rows: 2, placeholder: "نص السؤال" }), "q"));
       if (q.type === "essay") {
@@ -362,7 +362,7 @@ function examForm(exam) {
     }
   });
   const bar = el("div", "savebar");
-  bar.append(save, button("wide ghost", "إلغاء", () => { if (leaveEditor()) { store.set(draftKey, null); closeEditor(); } }));
+  bar.append(save, button("wide ghost", "إلغاء", async () => { if (await leaveEditor()) { store.set(draftKey, null); closeEditor(); } }));
   [title, minutes, examYear].forEach((n) => (n.oninput = changed));
   [mix, live].forEach((n) => (n.onchange = changed));
   const settings = el("div", "panel");
@@ -415,7 +415,7 @@ function openDev() {
   show("dev");
   drawDev();
 }
-const leaveEditor = () => !dirty || confirm("هناك تعديلات لم تُنشر. تجاهلها؟");
+const leaveEditor = async () => !dirty || askConfirm("هناك تعديلات لم تُنشر. تجاهلها؟", { ok: "تجاهل" });
 const leaveDev = () => { show("main"); render(); loadNews(); };
 $("#devBack").onclick = leaveDev;
 
@@ -424,7 +424,7 @@ async function devData() {
   const banned = new Map(blocked.map((b) => [b.id, b]));
   const people = users.slice();
   banned.forEach((_, email) => people.some((u) => u.email === email) || people.push({ email, name: "حساب محظور" }));
-  return { people, banned, results };
+  return { people, banned, results: results.filter((r) => !r.ai), usage: results.filter((r) => r.ai) };
 }
 
 async function drawDev() {
@@ -444,7 +444,25 @@ async function drawDev() {
   }
 }
 
-function devHome(body, { people, banned, results }) {
+// الاستهلاك كما سجله التطبيق، فحصة Google الفعلية لا يمكن قراءتها من داخله
+function aiCard(usage) {
+  const card = el("div", "xcard"), today = quotaDay(), month = today.slice(0, 7);
+  const total = (list, key) => list.reduce((n, r) => n + (r[key] || 0), 0);
+  const now = usage.filter((r) => r.day === today), monthly = usage.filter((r) => r.day?.startsWith(month));
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", hour: "numeric", minute: "numeric", hourCycle: "h23" }).formatToParts(new Date()).map((p) => [p.type, +p.value]));
+  const left = 1440 - (parts.hour * 60 + parts.minute), full = Math.max(0, ...now.map((r) => r.limitAt || 0));
+  const line = (name, value) => { const p = el("p", "useline"); p.append(el("span", "", name), el("b", "", value)); return p; };
+  const n = (value) => value.toLocaleString("ar-EG");
+  card.append(el("h3", "", "🤖 استهلاك الذكاء الاصطناعي"),
+    line("طلبات اليوم", n(total(now, "requests"))), line("توكنز اليوم", n(total(now, "tokens"))),
+    line("طلبات هذا الشهر", n(total(monthly, "requests"))), line("توكنز هذا الشهر", n(total(monthly, "tokens"))),
+    line("تتجدد حصة اليوم بعد", `${n(Math.floor(left / 60))} س ${n(left % 60)} د`),
+    line("حالة الحصة", full ? `امتلأت مرة اليوم ${ago(full)}` : "لم تمتلئ اليوم"),
+    el("p", "mute", "الحصة المجانية يومية لا شهرية، ولا تنتهي بانتهاء الشهر. حدودها الدقيقة في: aistudio.google.com/rate-limit"));
+  return card;
+}
+function devHome(body, { people, banned, results, usage = [] }) {
+  body.append(aiCard(usage));
   const since = (time) => people.filter((u) => u.lastSeen > time).length;
   const today = new Date().setHours(0, 0, 0, 0);
   const grid = el("div", "stats");
@@ -490,7 +508,7 @@ function studentSheet(person, data) {
     try { await navigator.clipboard.writeText(person.email); toast("تم النسخ"); } catch { toast(person.email); }
   });
   const reset = button("wide ghost", "↺ تصفير النتائج", async () => {
-    if (!confirm(`حذف كل نتائج ${person.name}؟`)) return;
+    if (!(await askConfirm(`حذف كل نتائج ${person.name}؟`, { ok: "حذف" }))) return;
     try {
       await Promise.all(mine.map((r) => db.del("results/" + r.id)));
       toast("تم التصفير"); closeSheet(); drawDev();
@@ -503,8 +521,8 @@ function studentSheet(person, data) {
   });
   const remove = button("wide ghost", "🗑 حذف الحساب وبياناته", async () => {
     if (person.email === emailKey()) return toast("لا يمكنك حذف حسابك");
-    if (!confirm(`حذف بيانات ${person.email} ونتائجه؟`)) return;
-    const ban = confirm("وهل تريد حظره أيضاً حتى لا يسجل من جديد؟");
+    if (!(await askConfirm(`حذف بيانات ${person.email} ونتائجه؟`, { ok: "حذف" }))) return;
+    const ban = await askConfirm("وهل تريد حظره أيضاً حتى لا يسجل من جديد؟", { ok: "احظره", no: "لا" });
     try {
       await Promise.all(mine.map((r) => db.del("results/" + r.id)));
       if (ban) await db.set("blocked/" + person.email, { at: Date.now() });
@@ -626,7 +644,7 @@ async function devNews(body) {
     const card = el("div", "xcard");
     card.append(el("p", "", n.text), el("p", "mute", `${n.levels.length === 6 ? "كل الطلاب" : levelName(n.levels[0])} · ${ago(n.at)}`),
       button("chip", "حذف", async () => {
-        if (!confirm("حذف الإعلان؟")) return;
+        if (!(await askConfirm("حذف الإعلان؟", { ok: "حذف" }))) return;
         try { await Promise.all(n.levels.map((l) => db.del(`${newsPath(l)}/${n.id}`))); toast("تم الحذف"); drawDev(); } catch { toast("تعذر الحذف"); }
       }));
     return card;
@@ -650,7 +668,7 @@ let exitAt = 0;
 function onBack() {
   if (closeDialog) return closeDialog();
   if (history.state?.layer || $("#sheet").classList.contains("open") || $("#drawer").classList.contains("open") || !$("#viewer").hidden) return closeSheet();
-  if (!$("#editor").hidden) return leaveEditor() && closeEditor();
+  if (!$("#editor").hidden) return leaveEditor().then((ok) => ok && closeEditor());
   if (!$("#dev").hidden) return leaveDev();
   const section = SECTION_OF[tab];
   if (!$("#main").hidden && tab !== 2) return go(2);

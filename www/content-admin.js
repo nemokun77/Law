@@ -256,7 +256,7 @@ function drawSection(box, section, level, all, force) {
 }
 
 /* ===== المواد: شرائط الامتحانات ومسارات التدريب ===== */
-const bestOf = (item) => (item.questions ? store.get(`score:${user.uid}:${item.id}`) : null);
+const bestOf = (item) => (item.questions ? store.get(`score:${user.uid}:${item.id}`) ?? store.get(`results:${user.uid}`)?.[item.id]?.best ?? null : null);
 const metaOf = (item) => (item.questions
   ? [`${item.questions.length} سؤال`, item.minutes && `${item.minutes} دقيقة`].filter(Boolean).join(" · ")
   : store.get("saved:" + item.id) ? "PDF · ✓ محفوظ" : item.answer ? "سؤال وإجابة" : "PDF");
@@ -293,13 +293,14 @@ function examStrip({ group, name, list, total, add, level, open }) {
   block.append(subjectHead(group, name, [`${total.length} امتحان`, span].filter(Boolean).join(" · "), level));
   const sorted = [...list].sort((p, q) => (q.examYear || "").localeCompare(p.examYear || "", "ar", { numeric: true }) || q.created - p.created);
   strip.append(...sorted.map((item) => {
-    const card = button("ticket " + (item.kind || ""), "", open(item));
+    const card = button("ticket " + (item.kind || "") + (bestOf(item) === null ? "" : " solved"), "", open(item));
     const top = el("div", "top"), body = el("div", "body"), foot = el("div", "foot"), best = bestOf(item);
     top.append(el("small", "", KINDS[item.kind] || "امتحان"), el("b", "", item.examYear || "—"));
     body.append(el("h4", "", item.title), el("p", "", (item.published === false ? "○ مسودة · " : "") + metaOf(item)));
     foot.append(el("span", "go", best === null ? (item.questions ? "ابدأ ‹" : "افتح ‹") : "أعد الحل ‹"));
     if (best !== null) foot.append(el("span", "best" + (best < 50 ? " low" : ""), best + "%"));
     card.append(top, body, foot);
+    if (best !== null) card.append(el("span", "donemark", "✓ تم الحل"));
     if (isNew(item)) card.append(freshTag());
     return card;
   }));
@@ -322,7 +323,7 @@ function drillPath({ group, name, list, total, add, level, open }) {
   fill.style.width = (solvable.length ? (scores.length / solvable.length) * 100 : 0) + "%";
   meter.append(fill);
   path.append(...order.filter((x) => list.includes(x)).map((item) => {
-    const best = bestOf(item), card = button("step" + (best === null ? "" : best < 50 ? " retry" : " done"), "", open(item));
+    const best = bestOf(item), card = button("step" + (best === null ? "" : " solved" + (best < 50 ? " retry" : " done")), "", open(item));
     const ring = el("div", "ring"), text = el("div", "grow"), n = order.indexOf(item) + 1;
     ring.style.setProperty("--p", best ?? 0);
     ring.append(el("b", "", String(n)));
@@ -515,7 +516,7 @@ function manageQuiz(section, level, item) {
     groupSelect(section, level, item),
     target,
     button("wide ghost", "🗑 حذف", act(async () => {
-      if (!confirm(`حذف "${item.title}" نهائياً؟`)) return;
+      if (!(await askConfirm(`حذف "${item.title}" نهائياً؟`, { ok: "حذف" }))) return;
       await db.del(path);
       done("تم الحذف");
     })));
@@ -559,7 +560,7 @@ function openItem(section, level, item) {
   if (isAdmin && item.chunks && section === "books") nodes.push(button("wide ghost", "🤖 إعادة قراءة الكتاب للمساعد", () => { if (!native) return toast("يعمل داخل التطبيق المثبت"); closeSheet(); redoBook(level, item); }));
   if (isAdmin && groupKind(section)) nodes.push(groupSelect(section, level, item));
   if (isAdmin) nodes.push(button("wide ghost", "🗑 حذف للجميع (مشرف)", async () => {
-    if (!confirm(`حذف "${item.title}" لجميع الطلاب؟`)) return;
+    if (!(await askConfirm(`حذف "${item.title}" لجميع الطلاب؟`, { ok: "حذف" }))) return;
     try { await removeItem(path, item); closeSheet(); toast("تم الحذف"); renderSection(section); } catch { toast("تعذر الحذف"); }
   }));
   openSheet(...nodes);

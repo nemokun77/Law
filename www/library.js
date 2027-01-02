@@ -38,6 +38,47 @@ function askText(title, value = "", { placeholder = "", ok = "حفظ", optional 
   });
 }
 
+// تأكيد بنافذة التطبيق بدل نافذة الهاتف
+function askConfirm(message, { ok = "تأكيد", no = "إلغاء" } = {}) {
+  closeDialog?.();
+  return new Promise((resolve) => {
+    const shade = el("div", "dialog"), box = el("div", "box"), actions = el("div", "dialog-actions");
+    const finish = (result) => { closeDialog = null; shade.remove(); resolve(result); };
+    closeDialog = () => finish(false);
+    actions.append(button("wide ghost", no, () => finish(false)), button("solid wide", ok, () => finish(true)));
+    box.append(el("h3", "", message), actions);
+    shade.onclick = (e) => e.target === shade && finish(false);
+    shade.append(box);
+    document.body.append(shade);
+  });
+}
+// القوائم المنسدلة تُعرض داخل التطبيق بدل قائمة الهاتف
+function skinSelect(select) {
+  select.dataset.skinned = "1";
+  const proxy = button("input picker", "", () => {
+    closeDialog?.();
+    const shade = el("div", "dialog"), box = el("div", "box"), list = el("div", "options");
+    const close = () => { closeDialog = null; shade.remove(); };
+    closeDialog = close;
+    list.append(...[...select.options].map((option, i) => button(i === select.selectedIndex ? "on" : "", option.textContent, () => {
+      close();
+      if (i === select.selectedIndex) return;
+      select.selectedIndex = i;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    })));
+    box.append(el("h3", "", "اختر"), list);
+    shade.onclick = (e) => e.target === shade && close();
+    shade.append(box);
+    document.body.append(shade);
+  });
+  const paint = () => (proxy.textContent = (select.options[select.selectedIndex]?.textContent || "اختر") + "  ▾");
+  select.after(proxy);
+  paint();
+  select.addEventListener("change", paint);
+  new MutationObserver(paint).observe(select, { childList: true, subtree: true });
+}
+new MutationObserver(() => document.querySelectorAll("select:not([data-skinned])").forEach(skinSelect)).observe(document.body, { childList: true, subtree: true });
+
 async function createGroup(level, kind) {
   const name = await askText(`${kind === "notes" ? "قسم جديد" : "مادة جديدة"}`, "", { placeholder: kind === "notes" ? "مثل: لوتوبيا" : "مثل: المرافعات", ok: "إضافة" });
   if (!name) return null;
@@ -70,8 +111,8 @@ function manageGroup(level, group) {
   openSheet(el("h2", "", group.name), el("p", "mute", `${word} · ${levelName(level)}`), rename,
     ...(at > 0 ? [button("wide ghost", "↑ تحريك لأعلى", move(-1))] : []),
     ...(at < list.length - 1 ? [button("wide ghost", "↓ تحريك لأسفل", move(1))] : []),
-    button("wide ghost", `🗑 حذف ال${word}`, () => {
-      if (confirm(`حذف "${group.name}"؟ المحتوى يبقى وينتقل إلى «أخرى»`)) act(() => db.del(`${path}/${id}`), "تم الحذف")();
+    button("wide ghost", `🗑 حذف ال${word}`, async () => {
+      if (await askConfirm(`حذف "${group.name}"؟ المحتوى يبقى وينتقل إلى «أخرى»`, { ok: "حذف" })) act(() => db.del(`${path}/${id}`), "تم الحذف")();
     }));
 }
 

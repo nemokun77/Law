@@ -583,10 +583,10 @@ function pageEditor(note, source = note) {
     if (tag === "blockquote" && !made.nextElementSibling) made.insertAdjacentHTML("afterend", "<p><br></p>");
   };
   const insert = (html) => () => run("insertHTML", html);
-  const remove = () => {
+  const remove = async () => {
     const found = at("p,h1,h2,h3,h4,h5,h6,li,tr,table,blockquote,div,img");
     if (!found || found === doc().body) return toast("المس الجزء المراد حذفه أولاً");
-    if (!confirm(`حذف هذا الجزء؟\n${found.textContent.trim().slice(0, 80)}`)) return;
+    if (!(await askConfirm(`حذف هذا الجزء؟ «${found.textContent.trim().slice(0, 80)}»`, { ok: "حذف" }))) return;
     found.remove();
     dirty = true;
   };
@@ -663,7 +663,7 @@ function pageEditor(note, source = note) {
     closeEditor();
   };
   const top = el("div", "wbar"), bar = el("div", "wtitle"), actions = el("div", "wactions"), writer = el("div", "writer htmlwriter"), dock = el("div", "wdock");
-  bar.append(button("", "✕", () => leaveEditor() && closeEditor()), title, button("publish", "نشر", save(true)));
+  bar.append(button("", "✕", async () => (await leaveEditor()) && closeEditor()), title, button("publish", "نشر", save(true)));
   actions.append(el("p", "docstatus", "المس أي نص لتعديله"), button("", "👁 معاينة", () => openPage(read())), button("", "💾 مسودة", save(false)));
   dock.append(tabs, panel);
   top.append(bar, actions, dock);
@@ -820,7 +820,7 @@ function noteEditor(note, seed) {
   actions.append(tool("↶", "تراجع", () => run("undo")), tool("↷", "إعادة", () => run("redo")), status,
     button("", "👁 معاينة", () => openNote(read())), button("", "💾 مسودة", save(false)));
   const bar = el("div", "wtitle");
-  bar.append(button("", "✕", () => leaveEditor() && closeEditor()), title, button("publish", "نشر", save(true)));
+  bar.append(button("", "✕", async () => (await leaveEditor()) && closeEditor()), title, button("publish", "نشر", save(true)));
   top.append(bar, actions, dock);
   const sheet = el("div", "wsheet");
   sheet.append(targetBox(target), doc);
@@ -861,7 +861,7 @@ function showNote(section, level, note) {
     button("wide ghost", live ? "إخفاء عن الطلاب" : "نشر للطلاب", act(async () => { await db.set(path, { ...data, published: !live, ...(live ? {} : { publishedAt: Date.now() }) }); done(live ? "أُخفيت" : "نُشرت"); })),
     groupSelect(section, level, note),
     button("wide ghost", "🗑 حذف", act(async () => {
-      if (!confirm(`حذف "${note.title}" نهائياً؟`)) return;
+      if (!(await askConfirm(`حذف "${note.title}" نهائياً؟`, { ok: "حذف" }))) return;
       await db.del(path);
       done("تم الحذف");
     })));

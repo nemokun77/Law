@@ -6,14 +6,49 @@ const AI_LIMIT = 3, AI_DAY = 86400000;
 const aiBooks = new Map(); // نصوص الكتب حسب المستوى
 let aiTimes = [], aiBusy = false;
 
+/* ===== «كارنيه» التطبيق (App Check) عبر reCAPTCHA v3 ===== */
+const RECAPTCHA_KEY = ""; // مفتاح الموقع العام؛ المفتاح السري يبقى في Firebase فقط
+const CHECK_URL = "https://firebaseappcheck.googleapis.com/v1/projects/law-52d94/apps/1:676345197275:web:9ed33820dca673548712fe:exchangeRecaptchaV3Token?key=" + AI_KEY;
+let checkToken = "", checkUntil = 0, recaptchaLoad = null;
+function loadRecaptcha() {
+  recaptchaLoad = recaptchaLoad || new Promise((resolve, reject) => {
+    const script = el("script");
+    script.src = "https://www.google.com/recaptcha/api.js?render=" + RECAPTCHA_KEY;
+    script.onload = () => window.grecaptcha.ready(resolve);
+    script.onerror = () => { recaptchaLoad = null; script.remove(); reject(new Error("تعذر تحميل التحقق")); };
+    document.head.append(script);
+  });
+  return recaptchaLoad;
+}
+// عند الفشل يُرسل الطلب بدونه، فيعمل طالما الحماية غير مفروضة
+async function appCheck() {
+  if (!RECAPTCHA_KEY) return {};
+  try {
+    if (Date.now() > checkUntil) {
+      await loadRecaptcha();
+      const recaptchaV3Token = await window.grecaptcha.execute(RECAPTCHA_KEY, { action: "fire_app_check" });
+      const reply = await fetch(CHECK_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ recaptchaV3Token }) });
+      const data = await reply.json();
+      if (!data.token) throw new Error(data.error?.message || "خطأ " + reply.status);
+      checkToken = data.token;
+      checkUntil = Date.now() + (parseInt(data.ttl) || 3600) * 900;
+    }
+    return { "X-Firebase-AppCheck": checkToken };
+  } catch (e) {
+    if (isAdmin) toast("تعذر التحقق من التطبيق: " + e.message);
+    return {};
+  }
+}
+
 async function gemini(parts, system, maxTokens = 1500) {
   const { token } = await firebase("getIdToken");
   const body = { contents: [{ role: "user", parts }], generationConfig: { temperature: 0.2, maxOutputTokens: maxTokens },
     ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}) };
+  const check = await appCheck();
   let failure;
   for (const model of AI_MODELS) {
     const reply = await fetch(`${AI_URL}${model}:generateContent`, { method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": AI_KEY, Authorization: "Firebase " + token }, body: JSON.stringify(body) });
+      headers: { "Content-Type": "application/json", "x-goog-api-key": AI_KEY, Authorization: "Firebase " + token, ...check }, body: JSON.stringify(body) });
     const data = await reply.json().catch(() => ({}));
     if (reply.ok) {
       const text = (data.candidates?.[0]?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || "").join("").trim();
@@ -112,6 +147,7 @@ async function autoPrepare() {
   if (auto.running) return (auto.again = true);
   auto.running = true;
   auto.paused = "";
+  auto.now = "جارٍ قراءة الكتب الجديدة...";
   try {
     do {
       auto.again = false;
@@ -133,13 +169,14 @@ async function autoPrepare() {
     autoShow("توقف التجهيز، تأكد من الإنترنت");
   } finally {
     auto.running = false;
-    if (auto.report.size && !$("#main").hidden) showQuota();
+    if (!$("#main").hidden) showQuota();
   }
 }
 async function prepareOne(level, book, docs, upto) {
   const name = `${book.title} (${levelName(level)})`;
   try {
-    autoShow(`تجهيز ${name}...`);
+    if (!$("#autoStatus") && !$("#main").hidden) showQuota();
+    autoShow(`قراءة ${name}...`);
     const data = await loadFile(`${levelPath("books", level)}/${book.id}`, book, (p) => autoShow(`تنزيل ${name}: ${p}%`));
     const pdf = await openPdfData(data), total = pdf.numPages;
     const old = docs.filter((d) => d.book === book.id);
@@ -250,11 +287,10 @@ const usagePath = () => `users/${user.uid}/results/_ai`;
 const recent = (times) => [...new Set(times)].filter((t) => Date.now() - t < AI_DAY);
 function showQuota() {
   if (isAdmin) {
-    const levels = LEVELS.map((l) => auto.report.get(levelPath("books", l))).filter(Boolean);
-    const status = el("p", "autostatus", auto.now || "تجهيز الكتب يتم تلقائياً");
+    // حالة القراءة تظهر فقط أثناء العمل أو عند التوقف
+    const status = el("p", "autostatus", auto.now);
     status.id = "autoStatus";
-    return $("#quota").replaceChildren("حساب المشرف: بلا حد", status, ...levels.map((t) => el("p", "autolevel", t)),
-      button("addgroup", "↻ تجهيز الكتب الآن", () => { if (!native) return toast("يعمل داخل التطبيق المثبت"); autoPrepare(); }));
+    return $("#quota").replaceChildren("حساب المشرف: بلا حد", ...(auto.running || auto.paused ? [status] : []));
   }
   aiTimes = recent(aiTimes);
   const left = Math.max(0, AI_LIMIT - aiTimes.length);
@@ -288,7 +324,7 @@ async function ask(text) {
     const passages = await bookPassages({ year: profile.year, term: profile.term });
     const found = search_(passages, text);
     let answer;
-    if (!passages.length) answer = isAdmin ? "كتب هذه الفرقة لم تُجهَّز بعد. التجهيز يتم تلقائياً، وتظهر حالته أعلى هذه الشاشة." : "لم تُجهَّز كتب لفرقتك والترم بعد.";
+    if (!passages.length) answer = isAdmin ? "ما زلت أقرأ كتب هذه الفرقة. يتم ذلك تلقائياً، اترك التطبيق مفتوحاً قليلاً." : "كتب فرقتك لم تصل للمساعد بعد، حاول لاحقاً.";
     else if (!found.length) answer = "لم أجد هذا في كتب الكلية المرفوعة. جرّب كلمات أخرى من الكتاب. (لم يُحتسب السؤال)";
     else if (!native) answer = `معاينة: في التطبيق المثبت يجيب المساعد من هذه الصفحات:\n${found.slice(0, 3).map((f) => `• ${f.title} - ص ${f.p}`).join("\n")}`;
     else {

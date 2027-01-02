@@ -570,12 +570,6 @@ button.xcard{width:100%;text-align:start}
 .shelfbook strong{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.7}
 
 /* شريط المواد وسنوات الامتحانات */
-.subjectbar{grid-column:1/-1;display:flex;gap:10px;overflow-x:auto;padding:4px 2px 12px;scrollbar-width:none}
-.subjectbar>button{position:relative;flex:none;display:flex;align-items:center;gap:8px;height:46px;margin:0;padding:0 18px;border:1.5px solid var(--ink);border-radius:99px;background:#fff;color:var(--ink);box-shadow:0 4px 0 #d3d3da;font:inherit;font-size:.85rem;font-weight:700;white-space:nowrap}
-.subjectbar>button.on{background:var(--ink);color:#fff;box-shadow:0 4px 0 #0005}
-.subjectbar small{min-width:22px;padding:1px 6px;border-radius:99px;background:#8883;font-size:.65rem}
-.subjectbar>.addgroup{border-style:dashed}
-.yearhead{margin:14px 0 8px;font-size:.88rem;color:#1f55a5;border-inline-start:4px solid #1f55a5;padding-inline-start:10px;text-align:start}
 
 /* نافذة التسمية */
 .dialog{position:fixed;inset:0;z-index:200;display:grid;place-items:start center;padding:18vh 20px 20px;background:#0a0a0d8c;backdrop-filter:blur(4px)}
@@ -605,3 +599,51 @@ button.xcard{width:100%;text-align:start}
 #composer .solid.icon:disabled{opacity:1;background:#e6e7ee;color:#9a9aa6;box-shadow:none;transform:none}
 #quota .addgroup{margin-top:10px}
 .report small{display:block;margin-top:4px;color:#6b6b76;font-size:.7rem}
+
+/* ===== شرائط الامتحانات ===== */
+.subjects{grid-column:1/-1;display:flex;flex-direction:column;gap:22px;min-width:0;margin-top:8px;text-align:start}
+.subjects h3,.subjects h4,.subjects p{margin:0;text-shadow:none}
+.subhead{display:flex;align-items:center;gap:12px}
+.subhead>i{flex:none;display:grid;place-items:center;width:46px;height:46px;border-radius:16px;background:linear-gradient(145deg,#33343c,#000);color:#fff;font-style:normal;font-weight:800;font-size:1.15rem;box-shadow:0 8px 16px #0003}
+.subhead .grow{flex:1;min-width:0}
+.subhead h3{font-size:1.05rem}
+.subhead p{margin-top:2px;font-size:.72rem;color:#73737d}
+.subhead .edit{flex:none;width:36px;height:36px;margin:0;padding:0;border:1.5px solid var(--ink);border-radius:50%;background:#fff;color:var(--ink)}
+.strip{display:flex;gap:14px;overflow-x:auto;padding:12px 4px 16px;scroll-snap-type:x proximity;scroll-padding-inline:4px;scrollbar-width:none}
+.strip>*{flex:0 0 clamp(150px,43vw,196px);scroll-snap-align:start}
+.ticket{position:relative;display:flex;flex-direction:column;margin:0;padding:0;border:1.5px solid var(--ink);border-radius:22px;background:#fff;color:var(--ink);font:inherit;text-align:center;box-shadow:0 6px 0 #d3d3da,0 14px 24px #00000018;transition:transform .2s var(--spring)}
+.ticket:active{transform:translateY(4px)}
+.ticket .top{display:flex;flex-direction:column;align-items:center;gap:2px;padding:14px 8px 16px;border-radius:20px 20px 0 0;background:linear-gradient(150deg,#34353f,#050507);color:#fff;border-bottom:2px dashed #fff8}
+.ticket.mid .top{background:linear-gradient(150deg,#3a73c9,#143a75)}
+.ticket .top small{font-size:.68rem;font-weight:700;opacity:.8}
+.ticket .top b{font-size:1.9rem;line-height:1.15;letter-spacing:1px}
+.ticket .body{flex:1;display:flex;flex-direction:column;justify-content:center;gap:6px;padding:12px 10px 8px}
+.ticket h4{font-size:.86rem;line-height:1.5;overflow-wrap:anywhere}
+.ticket .body p{font-size:.68rem;color:#73737d}
+.ticket .foot{display:flex;align-items:center;justify-content:center;gap:8px;padding:4px 8px 12px}
+.ticket .go{padding:6px 14px;border-radius:99px;background:var(--ink);color:#fff;font-size:.72rem;font-weight:700}
+.ticket .best{padding:5px 9px;border-radius:99px;background:#e3f6ea;color:#0d7a3c;font-size:.7rem;font-weight:800}
+.ticket .best.low{background:#fdeaea;color:#b3261e}
+.ticket>.fresh{position:absolute;top:-9px;inset-inline-start:10px}
+.addtile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:96px;margin:0;border:2px dashed #9a9aa5;border-radius:22px;background:#ffffffb0;color:#55555f;font:inherit;font-size:.78rem;font-weight:700}
+.addtile b{font-size:1.6rem}
+
+/* ===== مسارات التدريب ===== */
+.drill{padding:16px 14px;border:1.5px solid var(--ink);border-radius:26px;background:#fff;box-shadow:0 7px 0 #d3d3da,0 16px 28px #00000016}
+.drill .meter{height:9px;margin:12px 0 14px;border-radius:99px;background:#ececf1;overflow:hidden}
+.drill .meter span{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#1fb45c,#0d7a3c);transition:width .6s var(--spring)}
+.path{display:flex;flex-direction:column;gap:16px}
+.step{position:relative;display:flex;align-items:center;gap:12px;width:100%;margin:0;padding:11px 12px;border:1px solid #e3e3ea;border-radius:20px;background:#fafafd;color:var(--ink);font:inherit;text-align:start}
+.step:active{transform:scale(.98)}
+.step+.step::before{content:"";position:absolute;top:-17px;inset-inline-start:36px;height:16px;border-inline-start:3px dotted #c6c6d0}
+.step .ring{flex:none;display:grid;place-items:center;width:50px;height:50px;border-radius:50%;background:conic-gradient(#1a9e50 calc(var(--p)*1%),#dcdce4 0)}
+.step.retry .ring{background:conic-gradient(#c93a32 calc(var(--p)*1%),#dcdce4 0)}
+.step .ring b{display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:#fff;font-size:1rem}
+.step.done .ring b{background:var(--ink);color:#fff}
+.step .grow{flex:1;min-width:0}
+.step h4{font-size:.9rem;line-height:1.5;overflow-wrap:anywhere}
+.step .grow p{margin-top:2px;font-size:.7rem;color:#73737d}
+.step .pill{flex:none;padding:8px 16px;border-radius:99px;background:var(--ink);color:#fff;font-size:.75rem;font-weight:700}
+.step.done .pill{background:#fff;color:var(--ink);border:1.5px solid var(--ink)}
+.path>.addtile{min-height:64px;flex-direction:row}
+@media(min-width:700px){.strip>*{flex-basis:200px}}

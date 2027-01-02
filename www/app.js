@@ -133,7 +133,7 @@ $$("nav button").forEach((b) => (b.onclick = () => { buzz(); go(+b.dataset.tab);
 
 let start = null;
 
-$("#pager").addEventListener("touchstart", (e) => (start = e.target.closest(".chips, .hshelf, .switch") ? null : e.touches[0]), { passive: true });
+$("#pager").addEventListener("touchstart", (e) => (start = e.target.closest(".chips, .hshelf, .switch, .strip") ? null : e.touches[0]), { passive: true });
 $("#pager").addEventListener("touchend", (e) => {
   if (!start) return;
   const dx = e.changedTouches[0].clientX - start.clientX, dy = e.changedTouches[0].clientY - start.clientY;

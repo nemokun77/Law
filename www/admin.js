@@ -653,7 +653,6 @@ function onBack() {
   if (!$("#editor").hidden) return leaveEditor() && closeEditor();
   if (!$("#dev").hidden) return leaveDev();
   const section = SECTION_OF[tab];
-  if (!$("#main").hidden && opened[section] !== undefined) { delete opened[section]; return renderSection(section, true); }
   if (!$("#main").hidden && tab !== 2) return go(2);
   if (Date.now() - exitAt < 2000) return native && window.Capacitor.nativePromise("App", "exitApp", {});
   exitAt = Date.now();

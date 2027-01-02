@@ -163,39 +163,21 @@ function drawSection(box, section, level, all, force) {
     toast(kindOf === "notes" ? "أُضيف القسم" : "أُضيفت المادة");
     renderSection(section, true);
   }) : null;
-  // شريط المواد أعلى الامتحانات والأسئلة
-  let bar = null;
-  if (kindOf === "subjects" && (groups.length || isAdmin)) {
-    if (opened[section] && !groups.some((g) => g.id === opened[section])) delete opened[section];
-    bar = el("div", "subjectbar");
-    const chip = (id, name) => {
-      const list = id === undefined ? items : items.filter((x) => (id ? x.group === id : !groups.some((g) => g.id === x.group)));
-      const b = button(opened[section] === id ? "on" : "", name, () => {
-        if (id === undefined) delete opened[section]; else opened[section] = id;
-        renderSection(section, true);
-      });
-      b.append(el("small", "", String(list.length)));
-      if (list.some(isNew)) b.classList.add("news-dot");
-      return b;
-    };
-    bar.append(chip(undefined, "الكل"), ...groups.map((g) => chip(g.id, g.name)));
-    if (groups.length && items.some((x) => !groups.some((g) => g.id === x.group))) bar.append(chip("", "أخرى"));
-    if (add_) { add_.textContent = "＋ مادة"; bar.append(add_); }
-  }
+  const subjects = kindOf === "subjects";
   if (!items.length && !groups.length) {
-    if (bar) box.append(bar);
     box.append(emptyBox(`لا توجد ${word} بعد`, `الفرقة ${YEARS[level.year]} · الترم ${TERMS[level.term]}`));
-    if (add_ && !bar) box.append(add_);
+    if (add_) box.append(add_);
     return;
   }
   const shelf = section === "books" || section === "notes";
+  const openOf = (item) => () => {
+    markSeen(section, item);
+    if (item.body) return showNote(section, level, item);
+    if (!item.questions) return openItem(section, level, item);
+    return isAdmin ? manageQuiz(section, level, item) : takeExam(item, section);
+  };
   const card = (item, i) => {
-    const open = () => {
-      markSeen(section, item);
-      if (item.body) return showNote(section, level, item);
-      if (!item.questions) return openItem(section, level, item);
-      return isAdmin ? manageQuiz(section, level, item) : takeExam(item, section);
-    };
+    const open = openOf(item);
     if (shelf) {
       const made = coverCard(section, level, item, open);
       if (isNew(item)) made.querySelector(".art").append(freshTag());
@@ -224,7 +206,7 @@ function drawSection(box, section, level, all, force) {
     if (group && isAdmin) line.append(button("", "✎", () => manageGroup(level, group)));
     return line;
   };
-  const content = el("div");
+  const content = el("div", subjects ? "subjects" : "");
 
   let kind = "";
   const search = el("label", "search"), input = el("input");
@@ -237,6 +219,7 @@ function drawSection(box, section, level, all, force) {
       return (!kind || x.kind === kind) && words.every((w) => text.includes(w));
     });
     const none = () => el("p", "noresult", words.length ? "لا توجد نتائج مطابقة" : "لا يوجد محتوى هنا بعد");
+    if (subjects) return content.replaceChildren(...drawSubjects({ section, level, items, shown, groups, words, none, open: openOf }));
     if (words.length || !groups.length) return content.replaceChildren(shown.length ? grid(shown) : none());
     if (section === "notes") {
       const rest = inGroup(shown, "");
@@ -248,19 +231,6 @@ function drawSection(box, section, level, all, force) {
       if (!content.childElementCount) content.append(none());
       return;
     }
-    // كل مادة وتحتها امتحاناتها مرتبة بالسنين في صفحة واحدة
-    const byYear = (list) => {
-      const yearOf = (x) => (x.examYear || "").trim();
-      const years = [...new Set(list.map(yearOf))].sort((p, q) => (!p) - (!q) || q.localeCompare(p, "ar", { numeric: true }));
-      if (years.length === 1 && !years[0]) return [grid(list)];
-      return years.flatMap((year) => [el("h4", "yearhead", year ? `امتحانات ${year}` : "بدون سنة"), grid(list.filter((x) => yearOf(x) === year))]);
-    };
-    const current = opened[section];
-    const shownGroups = current === undefined ? [...groups, ...(inGroup(items, "").length ? [null] : [])] : [groups.find((g) => g.id === current) || null];
-    content.replaceChildren(...shownGroups.flatMap((group) => {
-      const list = inGroup(shown, group?.id || "");
-      return [title(group, list.length), ...(list.length ? byYear(list) : [none()])];
-    }));
   };
   const clear = button("clear", "✕", (e) => { e.preventDefault(); input.value = ""; clear.hidden = true; apply(); input.focus(); });
   clear.hidden = !input.value;
@@ -270,7 +240,6 @@ function drawSection(box, section, level, all, force) {
   glass.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>';
   search.append(glass, input, clear);
   box.append(search);
-  if (bar) box.append(bar);
   if (section === "exams") {
     const filter = el("div", "switch");
     [["", "الكل"], ["mid", "ميد تيرم"], ["final", "فاينل"]].forEach(([key, name], i) => filter.append(button(i ? "" : "on", name, (e) => {
@@ -281,8 +250,91 @@ function drawSection(box, section, level, all, force) {
     box.append(filter);
   }
   apply();
+  if (add_ && subjects) box.append(add_);
   box.append(content);
-  if (add_ && !bar) box.append(add_);
+  if (add_ && !subjects) box.append(add_);
+}
+
+/* ===== المواد: شرائط الامتحانات ومسارات التدريب ===== */
+const bestOf = (item) => (item.questions ? store.get(`score:${user.uid}:${item.id}`) : null);
+const metaOf = (item) => (item.questions
+  ? [`${item.questions.length} سؤال`, item.minutes && `${item.minutes} دقيقة`].filter(Boolean).join(" · ")
+  : store.get("saved:" + item.id) ? "PDF · ✓ محفوظ" : item.answer ? "سؤال وإجابة" : "PDF");
+
+function drawSubjects({ section, level, items, shown, groups, words, none, open }) {
+  const exams = section === "exams";
+  const inGroup = (list, id) => list.filter((x) => (id ? x.group === id : !groups.some((g) => g.id === x.group)));
+  const all = [...groups, ...(inGroup(items, "").length || !groups.length ? [null] : [])];
+  const blocks = all.flatMap((group) => {
+    const list = inGroup(shown, group?.id || ""), total = inGroup(items, group?.id || "");
+    // الطالب لا يرى المواد الفارغة، ولا تظهر أثناء البحث
+    if (!list.length && (words.length || !isAdmin)) return [];
+    const name = group?.name || (groups.length ? "أخرى" : exams ? "امتحانات عامة" : "تدريبات عامة");
+    const add = isAdmin ? button("addtile", "", () => { opened[section] = group?.id || ""; $("#fab").click(); }) : null;
+    add?.append(el("b", "", "＋"), el("span", "", exams ? "أضف امتحاناً" : "أضف تدريباً"));
+    return [(exams ? examStrip : drillPath)({ group, name, list, total, add, level, open })];
+  });
+  return blocks.length ? blocks : [none()];
+}
+
+function subjectHead(group, name, sub, level) {
+  const head = el("div", "subhead"), text = el("div", "grow");
+  text.append(el("h3", "", name), el("p", "", sub));
+  head.append(el("i", "", name.trim().replace(/^ال/, "").charAt(0)), text);
+  if (group && isAdmin) head.append(button("edit", "✎", () => manageGroup(level, group)));
+  return head;
+}
+
+// الامتحانات: شريط لكل مادة، الأحدث سنة أولاً
+function examStrip({ group, name, list, total, add, level, open }) {
+  const block = el("section", "examrow"), strip = el("div", "strip");
+  const years = total.map((x) => (x.examYear || "").trim()).filter(Boolean).sort((p, q) => p.localeCompare(q, "ar", { numeric: true }));
+  const span = years.length ? (years[0] === years.at(-1) ? years[0] : `${years[0]} – ${years.at(-1)}`) : "";
+  block.append(subjectHead(group, name, [`${total.length} امتحان`, span].filter(Boolean).join(" · "), level));
+  const sorted = [...list].sort((p, q) => (q.examYear || "").localeCompare(p.examYear || "", "ar", { numeric: true }) || q.created - p.created);
+  strip.append(...sorted.map((item) => {
+    const card = button("ticket " + (item.kind || ""), "", open(item));
+    const top = el("div", "top"), body = el("div", "body"), foot = el("div", "foot"), best = bestOf(item);
+    top.append(el("small", "", KINDS[item.kind] || "امتحان"), el("b", "", item.examYear || "—"));
+    body.append(el("h4", "", item.title), el("p", "", (item.published === false ? "○ مسودة · " : "") + metaOf(item)));
+    foot.append(el("span", "go", best === null ? (item.questions ? "ابدأ ‹" : "افتح ‹") : "أعد الحل ‹"));
+    if (best !== null) foot.append(el("span", "best" + (best < 50 ? " low" : ""), best + "%"));
+    card.append(top, body, foot);
+    if (isNew(item)) card.append(freshTag());
+    return card;
+  }));
+  if (add) strip.append(add);
+  if (!strip.childElementCount) strip.append(el("p", "noresult", "لا توجد امتحانات بعد"));
+  block.append(strip);
+  return block;
+}
+
+// الأسئلة: مسار تدريبات مرقمة لكل مادة مع نسبة التقدم
+function drillPath({ group, name, list, total, add, level, open }) {
+  const block = el("section", "drill"), path = el("div", "path");
+  const order = [...total].sort((p, q) => p.created - q.created);
+  const solvable = order.filter((x) => x.questions), scores = solvable.map(bestOf).filter((v) => v !== null);
+  const average = scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : null;
+  const head = subjectHead(group, name, solvable.length
+    ? `أنجزت ${scores.length} من ${solvable.length}` + (average === null ? "" : ` · متوسطك ${average}%`)
+    : `${total.length} تدريب`, level);
+  const meter = el("div", "meter"), fill = el("span");
+  fill.style.width = (solvable.length ? (scores.length / solvable.length) * 100 : 0) + "%";
+  meter.append(fill);
+  path.append(...order.filter((x) => list.includes(x)).map((item) => {
+    const best = bestOf(item), card = button("step" + (best === null ? "" : best < 50 ? " retry" : " done"), "", open(item));
+    const ring = el("div", "ring"), text = el("div", "grow"), n = order.indexOf(item) + 1;
+    ring.style.setProperty("--p", best ?? 0);
+    ring.append(el("b", "", String(n)));
+    text.append(el("h4", "", item.title), el("p", "", (item.published === false ? "○ مسودة · " : "") + metaOf(item) + (best === null ? "" : ` · أفضل ${best}%`)));
+    if (isNew(item)) text.querySelector("h4").prepend(freshTag());
+    card.append(ring, text, el("span", "pill", best === null ? (item.questions ? "ابدأ" : "افتح") : "أعد"));
+    return card;
+  }));
+  if (add) path.append(add);
+  if (!path.childElementCount) path.append(el("p", "noresult", "لا توجد تدريبات بعد"));
+  block.append(head, meter, path);
+  return block;
 }
 
 /* ===== البحث ===== */

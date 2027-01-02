@@ -5,7 +5,7 @@ const AI_URL = "https://firebasevertexai.googleapis.com/v1beta/projects/law-52d9
 const AI_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"];
 const CHAT_MODELS = ["gemini-3.8-flash", ...AI_MODELS];
 const AI_LIMIT = 3, AI_DAY = 86400000;
-const aiBooks = new Map(); // نصوص الكتب حسب المستوى
+const aiBooks = new Map(), aiPages = new Map(); // نصوص الكتب حسب المستوى
 let aiTimes = [], aiBusy = false;
 
 /* ===== «كارنيه» التطبيق (App Check) عبر reCAPTCHA v3 ===== */
@@ -289,7 +289,15 @@ const words_ = (text) => plain(text).split(/[^\u0621-\u064aa-z0-9]+/).map((w) =>
 async function bookPassages(level) {
   const key = textPath(level);
   if (!aiBooks.has(key)) {
-    const docs = await db.list(key);
+    const docs = await db.list(key), whole = {};
+    docs.forEach((d) => {
+      const book = (whole[d.book] = whole[d.book] || { id: d.book, title: d.title, total: 0, pages: {} });
+      d.pages.forEach((page) => {
+        book.total = Math.max(book.total, d.total || 0, page.p);
+        if (page.t.length >= (book.pages[page.p] || "").length) book.pages[page.p] = page.t;
+      });
+    });
+    aiPages.set(key, whole);
     aiBooks.set(key, docs.flatMap((d) => d.pages.flatMap((page) => {
       const out = [];
       for (let i = 0; i < page.t.length; i += 800) {
@@ -428,6 +436,52 @@ async function pageContext(level, passages, text, numbers) {
   return { note, parts };
 }
 
+/* ===== شرح المقرر كاملاً: جزء بعد جزء بترتيب الكتاب ===== */
+const COURSE_ASK = /(مقرر|منهج|الماد[ةه]|الكتاب|كتاب).{0,30}(كامل|كله|كلها|من الأول|من الاول)|(اشرح|ذاكر|راجع|لخص|لخّص)\S*\s+(لي\s+|معي\s+|معايا\s+)?(ال)?(مقرر|منهج)/;
+const COURSE_NEXT = /^\s*(كمل|أكمل|اكمل|التالي|الجزء التالي|اللي بعده|تابع|استمر)/;
+const courseKey = () => "course:" + user.uid;
+function chatActions(list) {
+  const box = el("div", "chatactions");
+  list.forEach(([label, run]) => box.append(button("", label, () => { box.remove(); run(); })));
+  $("#chat").append(box);
+}
+async function chooseCourse() {
+  const level = { year: profile.year, term: profile.term };
+  await bookPassages(level);
+  const books = Object.values(aiPages.get(textPath(level)) || {});
+  if (!books.length) return message("كتب فرقتك لم تصل للمساعد بعد، حاول لاحقاً.", "bot");
+  message("تمام، أي مقرر تحب أشرحه لك كاملاً؟ سأشرحه بالترتيب جزءاً بعد جزء.", "bot");
+  const saved = store.get(courseKey());
+  chatActions([
+    ...(saved && books.some((b) => b.id === saved.book) ? [[`↻ أكمل «${saved.title}» من صفحة ${saved.next}`, () => ask(`أكمل شرح مقرر ${saved.title}`, saved)]] : []),
+    ...books.map((b) => [`📘 ${b.title}`, () => ask(`اشرح لي مقرر ${b.title} كاملاً`, { book: b.id, title: b.title, next: 1 })]),
+  ]);
+}
+// صفحات الجزء التالي: نحو ١٢–١٥ صفحة، وصور الصفحات التي بلا نص
+async function coursePart(level, book, from) {
+  const total = book.total, numbers = [];
+  let size = 0, n = from;
+  for (; n <= total && numbers.length < 15 && size < 24000; n++) {
+    numbers.push(n);
+    size += (book.pages[n] || "").length;
+  }
+  const blank = numbers.filter((p) => (book.pages[p] || "").length < 80).slice(0, 8), images = [];
+  if (blank.length) {
+    try {
+      const item = (await db.list(levelPath("books", level))).find((b) => b.id === book.id);
+      const pdf = await openPdfData(await loadFile(`${levelPath("books", level)}/${book.id}`, item, () => {}));
+      for (const p of blank) images.push({ text: `[صفحة ${p}]` }, await pageImage(pdf, p));
+      pdf.destroy?.();
+    } catch {}
+  }
+  const text = numbers.map((p) => book.pages[p] && `[صفحة ${p}]\n${book.pages[p]}`).filter(Boolean).join("\n\n");
+  return { from, to: n - 1, total, parts: [{ text: `كتاب «${book.title}»، الصفحات ${from}-${n - 1} من ${total}:\n\n${text}` }, ...images] };
+}
+const COURSE_RULES = `اشرح هذا الجزء من المقرر شرح مدرّس متمكن يغني الطالب عن قراءته، بترتيب الكتاب ودون إسقاط أي موضوع أو تقسيم أو شرط أو خلاف أو مثال أو مادة قانونية وردت فيه.
+رتّب الشرح هكذا: عنوان لكل موضوع، ثم الفكرة ببساطة، ثم التفاصيل في نقاط (التعريف، الشروط، الأنواع، الأحكام، الأدلة، الخلاف)، ومثال مبسط.
+اختم بعنوان «أهم ما يأتي في الامتحان» بثلاث إلى خمس نقاط، ثم سطر المصدر بأرقام الصفحات.
+إذا كانت الصفحات غلافاً أو فهرساً أو مقدمة فاعرض خريطة المقرر منها باختصار.`;
+
 // الصفحات الأقرب للسؤال؛ وعند ضعف النتائج يقترح الذكاء مرادفات فصحى للبحث
 async function findPassages(passages, text) {
   const previous = aiHistory.filter((h) => h.role === "user").slice(-1)[0]?.parts[0].text || "";
@@ -440,10 +494,23 @@ async function findPassages(passages, text) {
   }
   return found;
 }
-async function ask(text) {
+async function ask(text, course = null) {
   if (aiBusy) return toast("انتظر الرد أولاً");
   aiTimes = recent(aiTimes);
   if (!isAdmin && aiTimes.length >= AI_LIMIT) { showQuota(); return toast("انتهت أسئلة اليوم"); }
+  // طلب شرح مقرر أو متابعته
+  if (!course && !askedPages(text).length) {
+    const saved = store.get(courseKey());
+    if (saved && COURSE_NEXT.test(text)) course = saved;
+    else if (COURSE_ASK.test(text)) {
+      const level = { year: profile.year, term: profile.term };
+      await bookPassages(level).catch(() => {});
+      const named = namedBook(Object.values(aiPages.get(textPath(level)) || {}), text);
+      if (!named) { message(text, "me"); return chooseCourse(); }
+      course = saved?.book === named.id && !/من الأ?ول/.test(text) ? saved : { book: named.id, title: named.title, next: 1 };
+    }
+  }
+  $$(".chatactions").forEach((box) => box.remove());
   aiBusy = true;
   message(text, "me");
   const typing = el("div", "msg bot typing");
@@ -456,6 +523,34 @@ async function ask(text) {
     const small = SMALL_TALK.test(text);
     let answer;
     if (!passages.length) answer = isAdmin ? "ما زلت أقرأ كتب هذه الفرقة. يتم ذلك تلقائياً، اترك التطبيق مفتوحاً قليلاً." : "كتب فرقتك لم تصل للمساعد بعد، حاول لاحقاً.";
+    else if (course) {
+      const level = { year: profile.year, term: profile.term };
+      const book = aiPages.get(textPath(level))?.[course.book];
+      if (!book) throw new Error("هذا الكتاب غير متاح للمساعد الآن");
+      const part = await coursePart(level, book, course.next > book.total ? 1 : course.next);
+      answer = native
+        ? await gemini([...part.parts, { text: `${COURSE_RULES}\n\nرسالة الطالب: ${text}` }], RULES, 9000, { models: CHAT_MODELS })
+        : `## شرح ${book.title}\nمعاينة: في التطبيق المثبت يشرح المساعد هنا الصفحات ${part.from}-${part.to} من ${part.total}.`;
+      if (user?.uid !== owner) return;
+      const next = { book: book.id, title: book.title, next: part.to + 1 };
+      store.set(courseKey(), next);
+      lastBook = book.id;
+      aiHistory.push({ role: "user", parts: [{ text }] }, { role: "model", parts: [{ text: answer }] });
+      aiHistory = aiHistory.slice(-8);
+      if (!isAdmin && native) {
+        aiTimes.push(Date.now());
+        store.set("ai:" + owner, aiTimes);
+        db.set(usagePath(), { times: aiTimes }).catch(() => {});
+      }
+      track("ذاكر مقرر مع المساعد");
+      message(answer, "bot");
+      const done = part.to >= part.total;
+      chatActions([
+        [done ? "✓ أنهيت المقرر، ابدأ من جديد" : `▶ الجزء التالي (من صفحة ${next.next} / ${part.total})`, () => ask("التالي", done ? { ...next, next: 1 } : next)],
+        ["✎ اختبرني في هذا الجزء", () => ask(`اختبرني بخمسة أسئلة في صفحة ${part.from} الى ${Math.min(part.to, part.from + 7)} من ${book.title}`)],
+      ]);
+      return;
+    }
     else if (!native) answer = `معاينة: في التطبيق المثبت يجيب المساعد من هذه الصفحات:\n${search_(passages, text, 3).map((f) => `• ${f.title} - ص ${f.p}`).join("\n")}`;
     else {
       const level = { year: profile.year, term: profile.term };
@@ -490,6 +585,7 @@ setTimeout(autoPrepare, 9000);
 setInterval(autoPrepare, 15 * 60000);
 
 // الاقتراحات تملأ خانة الكتابة حتى لا تستهلك سؤالاً بالخطأ
+$("#course").onclick = () => { if (!aiBusy) chooseCourse().catch(() => toast("تعذر التحميل، تأكد من الإنترنت")); };
 $$("[data-ask]").forEach((b) => (b.onclick = () => { field_.value = b.dataset.ask + ": "; grow(); field_.focus(); }));
 
 // تسجيل الدخول التلقائي بعد اكتمال تحميل كل الملفات

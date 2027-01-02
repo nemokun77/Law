@@ -319,13 +319,38 @@ function search_(passages, question, top = 8) {
 }
 
 /* ===== المحادثة ===== */
-// يعرض العناوين العريضة والنقاط دون رموز
-function rich(node, text) {
-  text.replace(/^\s*#{1,4}\s*(.+)$/gm, "**$1**").replace(/^(\s*)[*-]\s+/gm, "$1• ").split("**").forEach((part, i) => node.append(i % 2 ? el("b", "", part) : part));
+// يحوّل رد المساعد إلى عناوين ونقاط ومصدر مرتبة
+function inline(node, text) {
+  text.split("**").forEach((part, i) => part && node.append(i % 2 ? el("b", "", part) : part));
+  return node;
+}
+function rich(body, text) {
+  text.split("\n").forEach((raw) => {
+    const line = raw.trim();
+    if (!line || /^([-*_]\s*){3,}$/.test(line)) return;
+    const head = line.match(/^#{1,4}\s*(.+)$/) || line.match(/^\*\*([^*]+)\*\*\s*:?$/);
+    const item = line.match(/^(?:[*•-]|(\d+|[٠-٩]+)[.)\-])\s+(.+)$/);
+    const source = line.replace(/\*/g, "").match(/^المصدر\s*:\s*(.+)$/);
+    if (source) {
+      const chip = el("div", "source");
+      chip.append(el("i", "", "📖"), el("span", "", source[1]));
+      body.append(chip);
+    } else if (head) body.append(el("h4", "", head[1].replace(/\*/g, "")));
+    else if (item) {
+      const row_ = el("div", "point");
+      row_.append(el("i", "", item[1] || ""), inline(el("span"), item[2]));
+      body.append(row_);
+    } else body.append(inline(el("p"), line));
+  });
 }
 function message(text, who) {
   const m = el("div", "msg " + who);
-  if (who === "bot") rich(m, text); else m.textContent = text;
+  if (who === "bot") {
+    const top = el("div", "bothead"), body = el("div", "botbody");
+    top.append(el("i", "", "⚖"), el("span", "", "المساعد القانوني"));
+    rich(body, text);
+    m.append(top, body);
+  } else m.textContent = text;
   $("#chat").append(m);
   m.scrollIntoView({ behavior: "smooth", block: who === "bot" ? "start" : "center" });
   return m;

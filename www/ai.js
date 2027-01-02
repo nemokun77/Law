@@ -38,21 +38,6 @@ async function dropBookText(levelRoot, bookId) {
   for (const doc of old) await db.del(`${levelRoot}/aitext/${doc.id}`);
   aiBooks.clear();
 }
-async function saveBookText(level, item, pages) {
-  await dropBookText(textPath(level).replace("/aitext", ""), item.id);
-  let part = [], size = 0, n = 0;
-  const flush = async () => {
-    if (!part.length) return;
-    await db.set(`${textPath(level)}/${item.id}_${n++}`, { book: item.id, title: item.title, pages: part });
-    part = []; size = 0;
-  };
-  for (const page of pages) {
-    if (!page.t) continue;
-    if (size + page.t.length > 150000) await flush();
-    part.push(page); size += page.t.length;
-  }
-  await flush();
-}
 // بعض ملفات PDF تخزن العربية معكوسة؛ تُكتشف من الكلمات الشائعة وتُصحَّح
 function fixArabic(pages) {
   const all = " " + pages.map((p) => p.t).join(" ").replace(/\s+/g, "  ") + " ";
@@ -65,9 +50,31 @@ function fixArabic(pages) {
     .replace(/(^|[\s([«])([وبفك]?)ا([أإآا])ل/g, "$1$2ال$3");
   return pages.map((p) => ({ ...p, t: p.t.split("\n").map(flip).join("\n") }));
 }
-function openPdfData(data) {
+// مكتبة PDF تقلب الحروف المركبة (لا) عند استخراج العربية؛ تُصحَّح داخل العامل قبل ترتيب النص
+let textWorker = null;
+function textWorkerSrc() {
+  textWorker = textWorker || fetch("vendor/pdf.worker.min.js").then((r) => r.text()).then((code) => {
+    const target = "const glyphUnicode = glyph.unicode;";
+    const patched = code.replace(target, 'const glyphUnicode = ((u)=>u.length>1&&/[\\u0600-\\u06ff]/.test(u)?[...u].reverse().join(""):u)(glyph.unicode.normalize("NFKC"));');
+    return patched === code ? "vendor/pdf.worker.min.js" : URL.createObjectURL(new Blob([patched], { type: "text/javascript" }));
+  }).catch(() => "vendor/pdf.worker.min.js");
+  return textWorker;
+}
+async function openPdfData(data) {
+  pdfjsLib.GlobalWorkerOptions.workerSrc = await textWorkerSrc();
+  const at = (path) => new URL(path, location.href).href;
+  const task = pdfjsLib.getDocument({ data: toBytes(data), cMapUrl: at("vendor/cmaps/"), cMapPacked: true, standardFontDataUrl: at("vendor/standard_fonts/") });
   pdfjsLib.GlobalWorkerOptions.workerSrc = "vendor/pdf.worker.min.js";
-  return pdfjsLib.getDocument({ data: toBytes(data), cMapUrl: "vendor/cmaps/", cMapPacked: true, standardFontDataUrl: "vendor/standard_fonts/" }).promise;
+  return task.promise;
+}
+// نص تالف رغم الإصلاح (خط بترميز خاطئ): يُقرأ من صورة الصفحة بدلاً منه
+function garbled(pages) {
+  const tokens = pages.flatMap((p) => p.t.replace(/[\u064b-\u065f\u0640]/g, "").match(/[\u0621-\u064a]+/g) || []);
+  if (tokens.length < 40) return false;
+  const common = new Set("في من على إلى أن أو ما لا التي الذي عن هو هي".split(" "));
+  const bad = tokens.filter((w) => /^[ةى]|[ةى](?=.)|^ا[أإآا]ل/.test(w) || (w.length === 1 && w !== "و" && !/[أبجدهـ]/.test(w))).length;
+  const usual = tokens.filter((w) => common.has(w)).length;
+  return bad / tokens.length > 0.05 || usual / tokens.length < 0.04;
 }
 async function extractPages(pdf, progress) {
   const pages = [];
@@ -81,115 +88,121 @@ async function extractPages(pdf, progress) {
 }
 const readableCount = (pages) => pages.filter((p) => (p.t.match(/[\u0621-\u064a a-zA-Z]/g) || []).length > 80).length;
 
-// تجهيز كل كتب الفرقة والترم دفعة واحدة
-async function prepareAll(level) {
-  if (!window.pdfjsLib) return;
-  const status = el("p", "mute", "جارٍ البحث عن الكتب..."), report = el("div", "report");
-  openSheet(el("h2", "", "تجهيز كتب " + levelName(level)), el("p", "mute", "لا تغلق هذه النافذة حتى تنتهي."), status, report);
-  const line = (text, sample) => {
-    const row_ = el("p", "answer", text);
-    if (sample) row_.append(el("small", "", sample));
-    report.append(row_);
-  };
+/* ===== التجهيز التلقائي: كل كتاب في مستوى فرقته وترمه ===== */
+const TEXT_VERSION = 2;
+const auto = { running: false, again: false, paused: "", now: "", report: new Map(), force: new Set() };
+// إعادة قراءة كتاب بعينه بالذكاء الاصطناعي من صور صفحاته
+async function redoBook(level, item) {
+  auto.force.add(item.id);
+  await dropBookText(textPath(level).replace("/aitext", ""), item.id);
+  toast("ستُعاد قراءة الكتاب في الخلفية");
+  autoPrepare();
+}
+const readyUpto = (docs, book) => {
+  const mine = docs.filter((d) => d.book === book && d.v === TEXT_VERSION);
+  return { done: mine.length > 0 && mine.some((d) => d.upto >= d.total), upto: Math.max(0, ...mine.map((d) => d.upto)) };
+};
+function autoShow(text) {
+  auto.now = text;
+  const line = $("#autoStatus");
+  if (line) line.textContent = text;
+}
+async function autoPrepare() {
+  if (!native || !isAdmin || !window.pdfjsLib) return;
+  if (auto.running) return (auto.again = true);
+  auto.running = true;
+  auto.paused = "";
   try {
-    const books = (await db.list(levelPath("books", level))).filter((b) => b.chunks);
-    const ready = new Set((await db.list(textPath(level))).map((d) => d.book));
-    let done = 0;
-    for (const book of books) {
-      if (!$("#sheet").classList.contains("open")) return;
-      if (ready.has(book.id)) { line(`✓ ${book.title}: جاهز من قبل`); continue; }
-      const name = `${++done + ready.size} من ${books.length} · ${book.title}`;
-      try {
-        const data = await loadFile(`${levelPath("books", level)}/${book.id}`, book, (p) => (status.textContent = `${name}: تنزيل ${p}%`));
-        const pdf = await openPdfData(data);
-        const pages = await extractPages(pdf, (n) => (status.textContent = `${name}: صفحة ${n} من ${pdf.numPages}`));
-        if (readableCount(pages) < pdf.numPages * 0.5) line(`⚠️ ${book.title}: مصوّر. افتح الكتاب واضغط «تجهيز للمساعد»`);
-        else {
-          await saveBookText(level, book, pages);
-          line(`✓ ${book.title}`, (pages.find((p) => p.t.length > 200) || pages[0]).t.slice(0, 140));
+    do {
+      auto.again = false;
+      for (const level of LEVELS) {
+        const books = (await db.list(levelPath("books", level))).filter((b) => b.chunks);
+        if (!books.length) continue;
+        const docs = await db.list(textPath(level));
+        let ready = 0;
+        for (const book of books) {
+          const state = readyUpto(docs, book.id);
+          if (!state.done && !auto.paused) await prepareOne(level, book, docs, state.upto);
+          if (state.done || auto.report.get(book.id) === "done") ready++;
+          auto.report.set(levelPath("books", level), `${levelName(level)}: ${ready} من ${books.length} جاهز`);
         }
-        pdf.destroy?.();
-      } catch (e) { line(`⚠️ ${book.title}: ${e.message || "تعذر التجهيز"}`); }
-    }
-    status.textContent = books.length ? "انتهى التجهيز. راجع العينات: لو كلامها غير مفهوم افتح الكتاب وأعد تجهيزه بالذكاء الاصطناعي." : "لا توجد كتب PDF لهذه الفرقة والترم.";
-  } catch (e) {
-    status.textContent = "تعذر التجهيز: " + (e.message || "تأكد من الإنترنت");
+      }
+    } while (auto.again && !auto.paused);
+    autoShow(auto.paused || "✓ الكتب مجهزة للمساعد");
+  } catch {
+    autoShow("توقف التجهيز، تأكد من الإنترنت");
+  } finally {
+    auto.running = false;
+    if (auto.report.size && !$("#main").hidden) showQuota();
   }
 }
-async function prepareBook(level, item, data) {
-  if (!window.pdfjsLib) return;
-  const status = el("p", "mute", "جارٍ قراءة الكتاب..."), preview = el("p", "answer"), actions = el("div");
-  preview.hidden = true;
-  openSheet(el("h2", "", "تجهيز للمساعد الذكي"), el("p", "mute", item.title), status, preview, actions);
+async function prepareOne(level, book, docs, upto) {
+  const name = `${book.title} (${levelName(level)})`;
   try {
-    const path = `${levelPath("books", level)}/${item.id}`;
-    data = data || (await loadFile(path, item, (p) => (status.textContent = `جارٍ التنزيل ${p}%`)));
-    pdfjsLib.GlobalWorkerOptions.workerSrc = "vendor/pdf.worker.min.js";
-    const pdf = await openPdfData(data);
-    const pages = await extractPages(pdf, (n) => (status.textContent = `قراءة الصفحة ${n} من ${pdf.numPages}`));
-    const readable = readableCount(pages);
-    const store_ = async (list, button_) => {
-      button_.disabled = true;
-      try {
-        status.textContent = "جارٍ الحفظ...";
-        await saveBookText(level, item, list);
-        status.textContent = `✓ جاهز للمساعد: ${list.filter((p) => p.t).length} صفحة`;
-        actions.replaceChildren();
-      } catch (e) { status.textContent = "تعذر الحفظ: " + (e.message || ""); button_.disabled = false; }
+    autoShow(`تجهيز ${name}...`);
+    const data = await loadFile(`${levelPath("books", level)}/${book.id}`, book, (p) => autoShow(`تنزيل ${name}: ${p}%`));
+    const pdf = await openPdfData(data), total = pdf.numPages;
+    const old = docs.filter((d) => d.book === book.id);
+    // النسخ القديمة قد تحمل نصاً ملخبطاً: تُحذف عند حفظ أول جزء جديد
+    let stale = old.filter((d) => d.v !== TEXT_VERSION), part = old.length - stale.length;
+    const save = async (pages, reached) => {
+      for (const d of stale) await db.del(`${textPath(level)}/${d.id}`);
+      stale = [];
+      let group = [], size = 0;
+      const flush = async (to) => {
+        await db.set(`${textPath(level)}/${book.id}_v2_${part++}`, { book: book.id, title: book.title, pages: group, upto: to, total, v: TEXT_VERSION });
+        group = []; size = 0;
+      };
+      for (const page of pages.filter((p) => p.t)) {
+        if (group.length && size + page.t.length > 120000) await flush(page.p - 1);
+        group.push(page); size += page.t.length;
+      }
+      await flush(reached);
+      aiBooks.clear();
     };
-    const scan = button("wide ghost", "📷 قراءة الصفحات المصوّرة بالذكاء الاصطناعي", () => readScanned(pdf, status, preview, (list) => store_(list, scan), scan));
-    const sample = pages.find((p) => p.t.length > 200) || pages.find((p) => p.t);
-    preview.hidden = !sample;
-    preview.textContent = sample ? `عينة من صفحة ${sample.p}:\n${sample.t.slice(0, 400)}` : "";
-    if (readable >= pdf.numPages * 0.5) {
-      status.textContent = `وُجد نص في ${readable} من ${pdf.numPages} صفحة. اقرأ العينة: لو فيها أخطاء اضغط زر القراءة بالذكاء الاصطناعي.`;
-      const ok = button("solid wide", "✓ العينة سليمة، احفظ", () => store_(pages, ok));
-      actions.replaceChildren(ok, scan);
-    } else {
-      status.textContent = "الكتاب مصوّر (سكان) أو بلا نص. يمكن قراءته بالذكاء الاصطناعي.";
-      actions.replaceChildren(scan);
+    const pages = upto ? [] : await extractPages(pdf, (n) => autoShow(`قراءة ${name}: صفحة ${n} من ${total}`));
+    if (pages.length && readableCount(pages) >= total * 0.5 && !garbled(pages) && !auto.force.has(book.id)) await save(pages, total);
+    else {
+      // كتاب مصوّر أو نص تالف: يقرأه الذكاء الاصطناعي على دفعات ويكمل من حيث توقف
+      let batch = [];
+      for (let first = upto + 1; first <= total; first += 4) {
+        const last = Math.min(first + 3, total);
+        autoShow(`قراءة ${name} بالذكاء الاصطناعي: صفحة ${last} من ${total}`);
+        try { batch.push(...(await readImages(pdf, first, last))); }
+        catch (e) {
+          if (batch.length) await save(batch, first - 1);
+          throw e;
+        }
+        if (batch.length >= 20 || last === total) { await save(batch, last); batch = []; }
+      }
     }
+    auto.report.set(book.id, "done");
+    auto.force.delete(book.id);
+    pdf.destroy?.();
   } catch (e) {
-    status.textContent = "تعذر تجهيز الكتاب: " + (e.message || "");
+    if (e.status) auto.paused = e.status === 429 ? "انتهت حصة الذكاء الاصطناعي المجانية، يُستكمل التجهيز تلقائياً لاحقاً" : aiProblem(e);
+    else autoShow(`تعذر تجهيز ${name}: ${e.message || ""}`);
   }
 }
-// الكتب المصوّرة: كل ٤ صفحات في طلب واحد، مع الانتظار عند امتلاء الحصة
-async function readScanned(pdf, status, preview, save, trigger) {
-  if (!native) return (status.textContent = "يعمل داخل التطبيق المثبت");
-  trigger.disabled = true;
-  const pages = [];
-  try {
-    for (let first = 1; first <= pdf.numPages; first += 4) {
-      const parts = [{ text: "انسخ نص كل صفحة حرفياً كما هو دون شرح أو تلخيص. ابدأ كل صفحة بسطر: @@رقم_الصفحة" }];
-      const last = Math.min(first + 3, pdf.numPages);
-      for (let n = first; n <= last; n++) {
-        const page = await pdf.getPage(n);
-        const viewport = page.getViewport({ scale: 1100 / page.getViewport({ scale: 1 }).width });
-        const canvas = Object.assign(el("canvas"), { width: viewport.width, height: viewport.height, dir: "ltr" });
-        await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
-        parts.push({ text: "@@" + n }, { inlineData: { mimeType: "image/jpeg", data: canvas.toDataURL("image/jpeg", 0.6).split(",")[1] } });
-      }
-      status.textContent = `قراءة الصفحات ${first}-${last} من ${pdf.numPages}... لا تغلق هذه النافذة`;
-      let text = null;
-      for (let attempt = 0; text === null; attempt++) {
-        try { text = await gemini(parts, "", 8000); }
-        catch (e) {
-          if (e.status !== 429 || attempt >= 3) throw e;
-          status.textContent = "امتلأت الحصة مؤقتاً، ننتظر دقيقة...";
-          await new Promise((r) => setTimeout(r, 60000));
-        }
-      }
-      const found = text.split(/@@\s*(\d+)/);
+// صور صفحات ترسل للذكاء الاصطناعي لينسخ نصها
+async function readImages(pdf, first, last) {
+  const parts = [{ text: "انسخ نص كل صفحة حرفياً كما هو دون شرح أو تلخيص. ابدأ كل صفحة بسطر: @@رقم_الصفحة" }];
+  for (let n = first; n <= last; n++) {
+    const page = await pdf.getPage(n);
+    const viewport = page.getViewport({ scale: 1100 / page.getViewport({ scale: 1 }).width });
+    const canvas = Object.assign(el("canvas"), { width: viewport.width, height: viewport.height, dir: "ltr" });
+    await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
+    parts.push({ text: "@@" + n }, { inlineData: { mimeType: "image/jpeg", data: canvas.toDataURL("image/jpeg", 0.6).split(",")[1] } });
+  }
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const found = (await gemini(parts, "", 8000)).split(/@@\s*(\d+)/), pages = [];
       for (let i = 1; i < found.length; i += 2) pages.push({ p: +found[i], t: found[i + 1].trim().slice(0, 6000) });
-      preview.hidden = false;
-      preview.textContent = text.slice(0, 400);
-      if (!$("#sheet").classList.contains("open")) return;
+      return pages;
+    } catch (e) {
+      if (e.status !== 429 || attempt >= 2) throw e;
+      await new Promise((r) => setTimeout(r, 60000));
     }
-    await save(pages);
-  } catch (e) {
-    status.textContent = `توقفت بعد ${pages.length} صفحة: ${aiProblem(e)}`;
-    if (pages.length) trigger.after(button("wide ghost", "حفظ ما تمت قراءته", () => save(pages)));
-    trigger.disabled = false;
   }
 }
 
@@ -237,7 +250,11 @@ const usagePath = () => `users/${user.uid}/results/_ai`;
 const recent = (times) => [...new Set(times)].filter((t) => Date.now() - t < AI_DAY);
 function showQuota() {
   if (isAdmin) {
-    return $("#quota").replaceChildren("حساب المشرف: بلا حد", button("addgroup", "🤖 تجهيز كتب فرقتي للمساعد", () => prepareAll({ year: profile.year, term: profile.term })));
+    const levels = LEVELS.map((l) => auto.report.get(levelPath("books", l))).filter(Boolean);
+    const status = el("p", "autostatus", auto.now || "تجهيز الكتب يتم تلقائياً");
+    status.id = "autoStatus";
+    return $("#quota").replaceChildren("حساب المشرف: بلا حد", status, ...levels.map((t) => el("p", "autolevel", t)),
+      button("addgroup", "↻ تجهيز الكتب الآن", () => { if (!native) return toast("يعمل داخل التطبيق المثبت"); autoPrepare(); }));
   }
   aiTimes = recent(aiTimes);
   const left = Math.max(0, AI_LIMIT - aiTimes.length);
@@ -271,7 +288,7 @@ async function ask(text) {
     const passages = await bookPassages({ year: profile.year, term: profile.term });
     const found = search_(passages, text);
     let answer;
-    if (!passages.length) answer = isAdmin ? "لم تُجهَّز كتب هذه الفرقة بعد. اضغط زر «تجهيز كتب فرقتي للمساعد» بالأعلى." : "لم تُجهَّز كتب لفرقتك والترم بعد.";
+    if (!passages.length) answer = isAdmin ? "كتب هذه الفرقة لم تُجهَّز بعد. التجهيز يتم تلقائياً، وتظهر حالته أعلى هذه الشاشة." : "لم تُجهَّز كتب لفرقتك والترم بعد.";
     else if (!found.length) answer = "لم أجد هذا في كتب الكلية المرفوعة. جرّب كلمات أخرى من الكتاب. (لم يُحتسب السؤال)";
     else if (!native) answer = `معاينة: في التطبيق المثبت يجيب المساعد من هذه الصفحات:\n${found.slice(0, 3).map((f) => `• ${f.title} - ص ${f.p}`).join("\n")}`;
     else {
@@ -293,6 +310,10 @@ async function ask(text) {
     if (user) showQuota();
   }
 }
+// يبدأ التجهيز تلقائياً بعد دخول المشرف، ويعاود المحاولة دورياً
+setTimeout(autoPrepare, 9000);
+setInterval(autoPrepare, 15 * 60000);
+
 // الاقتراحات تملأ خانة الكتابة حتى لا تستهلك سؤالاً بالخطأ
 $$("[data-ask]").forEach((b) => (b.onclick = () => { field_.value = b.dataset.ask + ": "; grow(); field_.focus(); }));
 

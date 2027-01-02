@@ -647,3 +647,6 @@ button.xcard{width:100%;text-align:start}
 .step.done .pill{background:#fff;color:var(--ink);border:1.5px solid var(--ink)}
 .path>.addtile{min-height:64px;flex-direction:row}
 @media(min-width:700px){.strip>*{flex-basis:200px}}
+
+.autostatus{margin:8px 0 2px;font-size:.72rem;font-weight:700;color:#1f55a5;overflow-wrap:anywhere}
+.autolevel{margin:2px 0;font-size:.68rem;color:#73737d}

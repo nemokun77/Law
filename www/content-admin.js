@@ -556,7 +556,7 @@ function openItem(section, level, item) {
       button("solid wide", "📖 قراءة", run((data) => { refresh(); return readPdf(item, data); })),
       button("wide ghost", "⬇ تنزيل في التطبيق والهاتف", run(refresh, true)));
   }
-  if (isAdmin && item.chunks && section === "books") nodes.push(button("wide ghost", "🤖 تجهيز للمساعد الذكي", () => prepareBook(level, item)));
+  if (isAdmin && item.chunks && section === "books") nodes.push(button("wide ghost", "🤖 إعادة قراءة الكتاب للمساعد", () => { if (!native) return toast("يعمل داخل التطبيق المثبت"); closeSheet(); redoBook(level, item); }));
   if (isAdmin && groupKind(section)) nodes.push(groupSelect(section, level, item));
   if (isAdmin) nodes.push(button("wide ghost", "🗑 حذف للجميع (مشرف)", async () => {
     if (!confirm(`حذف "${item.title}" لجميع الطلاب؟`)) return;
@@ -710,12 +710,11 @@ function addForm(section) {
         uploaded++;
       }
       await db.set(path, item);
-      // إغلاق النافذة ثم فتح أخرى فوراً يلغي الثانية، لذلك تبقى مفتوحة للكتب
-      if (section !== "books") closeSheet();
+      closeSheet();
       toast("تم النشر");
       renderSection(section);
-      // كتب الكلية تُجهَّز للمساعد الذكي تلقائياً
-      if (section === "books") prepareBook(level, { ...item, id: path.split("/").pop() }, data);
+      // كتب الكلية تُجهَّز للمساعد الذكي تلقائياً في الخلفية
+      if (section === "books") autoPrepare();
     } catch (e) {
       for (let i = 0; i < uploaded; i++) db.del(`${path}/chunks/${i}`).catch(() => {});
       save.disabled = false;

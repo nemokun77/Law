@@ -564,3 +564,44 @@ button.xcard{width:100%;text-align:start}
 .msg.bot{white-space:pre-wrap}
 .page>div,.page>.addgroup,.page>.back,.page>.search{grid-column:1/-1}
 .addgroup{height:auto;align-self:start;justify-self:center}
+
+/* اسم الكتاب كاملاً */
+.shelfbook{align-self:start}
+.shelfbook strong{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.7}
+
+/* شريط المواد وسنوات الامتحانات */
+.subjectbar{grid-column:1/-1;display:flex;gap:10px;overflow-x:auto;padding:4px 2px 12px;scrollbar-width:none}
+.subjectbar>button{position:relative;flex:none;display:flex;align-items:center;gap:8px;height:46px;margin:0;padding:0 18px;border:1.5px solid var(--ink);border-radius:99px;background:#fff;color:var(--ink);box-shadow:0 4px 0 #d3d3da;font:inherit;font-size:.85rem;font-weight:700;white-space:nowrap}
+.subjectbar>button.on{background:var(--ink);color:#fff;box-shadow:0 4px 0 #0005}
+.subjectbar small{min-width:22px;padding:1px 6px;border-radius:99px;background:#8883;font-size:.65rem}
+.subjectbar>.addgroup{border-style:dashed}
+.yearhead{margin:14px 0 8px;font-size:.88rem;color:#1f55a5;border-inline-start:4px solid #1f55a5;padding-inline-start:10px;text-align:start}
+
+/* نافذة التسمية */
+.dialog{position:fixed;inset:0;z-index:200;display:grid;place-items:start center;padding:18vh 20px 20px;background:#0a0a0d8c;backdrop-filter:blur(4px)}
+.dialog form{width:min(100%,420px);padding:20px;border:1.5px solid var(--ink);border-radius:26px;background:#fff;box-shadow:0 8px 0 #0a0a0d,0 30px 60px #0006;animation:pop .22s ease-out}
+.dialog h3{margin:0 0 14px;text-align:center;font-size:1.05rem}
+.dialog .input{width:100%;box-sizing:border-box;height:52px;font-size:1rem}
+.dialog-actions{display:grid;grid-template-columns:1fr 1.4fr;gap:10px;margin-top:14px}
+.dialog-actions .wide{margin:0!important}
+@keyframes pop{from{transform:scale(.9);opacity:0}}
+
+/* البحث */
+.search{height:54px;gap:10px;padding:0 8px 0 8px;padding-inline-start:16px;border-radius:99px;box-shadow:0 5px 0 #0a0a0d,0 12px 24px #0000001a;margin-bottom:18px;transition:box-shadow .2s}
+.search:focus-within{box-shadow:0 5px 0 #1f55a5,0 0 0 4px #1f55a530}
+.search i{display:grid;place-items:center;width:22px;height:22px}
+.search i svg{width:22px;height:22px}
+.search input{font-size:.95rem;height:100%}
+.search input::-webkit-search-cancel-button{display:none}
+.search .clear{flex:none;width:36px;height:36px;border:0;border-radius:50%;background:#eef0f4;font:inherit;font-weight:800;color:var(--ink)}
+.search .clear[hidden]{display:none}
+
+/* خانة الإرسال */
+#composer{align-items:center;padding:8px;padding-inline-start:12px;border-radius:32px;background:#fff;box-shadow:0 5px 0 #0a0a0d,0 18px 34px #00000030}
+#composer:focus-within{box-shadow:0 5px 0 #1f55a5,0 0 0 4px #1f55a530,0 18px 34px #00000030}
+#ask{height:48px;padding:11px 10px;font-size:1rem}
+#composer .solid.icon{width:50px;height:50px;background:linear-gradient(145deg,#33333d,#000);color:#fff;box-shadow:inset 0 1px 0 #ffffff45,0 5px 12px #0005}
+#composer .solid.icon svg{width:24px;height:24px}
+#composer .solid.icon:disabled{opacity:1;background:#e6e7ee;color:#9a9aa6;box-shadow:none;transform:none}
+#quota .addgroup{margin-top:10px}
+.report small{display:block;margin-top:4px;color:#6b6b76;font-size:.7rem}

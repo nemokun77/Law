@@ -12,8 +12,34 @@ async function loadGroups(level) {
 }
 const groupsOf = (level, kind) => (groupCache.get(groupsPath(level)) || []).filter((g) => g.kind === kind).sort((a, b) => a.order - b.order);
 
+// نافذة كتابة خاصة بالتطبيق بدلاً من نافذة الجهاز
+let closeDialog = null;
+function askText(title, value = "", { placeholder = "", ok = "حفظ", optional = false } = {}) {
+  closeDialog?.();
+  return new Promise((resolve) => {
+    const shade = el("div", "dialog"), form = el("form"), input = el("input", "input");
+    Object.assign(input, { value, placeholder, maxLength: 80, autocomplete: "off" });
+    const finish = (result) => { closeDialog = null; shade.remove(); resolve(result); };
+    closeDialog = () => finish(null);
+    const submit = () => {
+      const text = input.value.trim();
+      if (!text && !optional) return input.focus();
+      finish(text);
+    };
+    const actions = el("div", "dialog-actions");
+    actions.append(button("wide ghost", "إلغاء", () => finish(null)), button("solid wide", ok, submit));
+    form.append(el("h3", "", title), input, actions);
+    form.onsubmit = (e) => e.preventDefault();
+    input.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); submit(); } };
+    shade.onclick = (e) => e.target === shade && finish(null);
+    shade.append(form);
+    document.body.append(shade);
+    setTimeout(() => input.focus(), 60);
+  });
+}
+
 async function createGroup(level, kind) {
-  const name = prompt(`اسم ال${groupWord(kind)} الجديد${kind === "notes" ? "" : "ة"}`, "")?.trim();
+  const name = await askText(`${kind === "notes" ? "قسم جديد" : "مادة جديدة"}`, "", { placeholder: kind === "notes" ? "مثل: لوتوبيا" : "مثل: المرافعات", ok: "إضافة" });
   if (!name) return null;
   const id = "g" + Date.now();
   try {
@@ -37,8 +63,8 @@ function manageGroup(level, group) {
     await db.set(`${path}/${id}`, { ...data, order: other.order });
     await db.set(`${path}/${otherId}`, { ...otherData, order: group.order });
   }, "تم الترتيب");
-  const rename = button("solid wide", "✎ تغيير الاسم", () => {
-    const name = prompt(`الاسم الجديد`, group.name)?.trim();
+  const rename = button("solid wide", "✎ تغيير الاسم", async () => {
+    const name = await askText("تغيير الاسم", group.name);
     if (name) act(() => db.set(`${path}/${id}`, { ...data, name: name.slice(0, 80) }), "تم التعديل")();
   });
   openSheet(el("h2", "", group.name), el("p", "mute", `${word} · ${levelName(level)}`), rename,

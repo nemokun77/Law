@@ -496,9 +496,9 @@ function studentSheet(person, data) {
       toast("تم التصفير"); closeSheet(); drawDev();
     } catch { toast("تعذر التصفير"); }
   });
-  const block = button("solid wide", off ? "✓ إلغاء الحظر" : "⛔ حظر الحساب", () => {
+  const block = button("solid wide", off ? "✓ إلغاء الحظر" : "⛔ حظر الحساب", async () => {
     if (off) return setBlocked(person.email, false);
-    const reason = prompt("سبب الحظر (اختياري، يظهر للطالب)", "");
+    const reason = await askText("سبب الحظر", "", { placeholder: "اختياري، يظهر للطالب", ok: "حظر", optional: true });
     if (reason !== null) setBlocked(person.email, true, reason.trim());
   });
   const remove = button("wide ghost", "🗑 حذف الحساب وبياناته", async () => {
@@ -648,6 +648,7 @@ async function loadNews() {
 /* ===== زر الرجوع في أندرويد ===== */
 let exitAt = 0;
 function onBack() {
+  if (closeDialog) return closeDialog();
   if (history.state?.layer || $("#sheet").classList.contains("open") || $("#drawer").classList.contains("open") || !$("#viewer").hidden) return closeSheet();
   if (!$("#editor").hidden) return leaveEditor() && closeEditor();
   if (!$("#dev").hidden) return leaveDev();

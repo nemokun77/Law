@@ -157,11 +157,35 @@ function drawSection(box, section, level, all, force) {
   box.dataset.sign = sign;
   box.replaceChildren(heading(head, items.length ? items.length + " عنصر" : ""), el("p", "mute", note));
   const add_ = isAdmin && kindOf ? button("addgroup", `＋ ${groupWord(kindOf)} جديد${kindOf === "notes" ? "" : "ة"}`, async () => {
-    if (await createGroup(level, kindOf)) renderSection(section, true);
+    const made = await createGroup(level, kindOf);
+    if (!made) return;
+    if (kindOf === "subjects") opened[section] = made;
+    toast(kindOf === "notes" ? "أُضيف القسم" : "أُضيفت المادة");
+    renderSection(section, true);
   }) : null;
+  // شريط المواد أعلى الامتحانات والأسئلة
+  let bar = null;
+  if (kindOf === "subjects" && (groups.length || isAdmin)) {
+    if (opened[section] && !groups.some((g) => g.id === opened[section])) delete opened[section];
+    bar = el("div", "subjectbar");
+    const chip = (id, name) => {
+      const list = id === undefined ? items : items.filter((x) => (id ? x.group === id : !groups.some((g) => g.id === x.group)));
+      const b = button(opened[section] === id ? "on" : "", name, () => {
+        if (id === undefined) delete opened[section]; else opened[section] = id;
+        renderSection(section, true);
+      });
+      b.append(el("small", "", String(list.length)));
+      if (list.some(isNew)) b.classList.add("news-dot");
+      return b;
+    };
+    bar.append(chip(undefined, "الكل"), ...groups.map((g) => chip(g.id, g.name)));
+    if (groups.length && items.some((x) => !groups.some((g) => g.id === x.group))) bar.append(chip("", "أخرى"));
+    if (add_) { add_.textContent = "＋ مادة"; bar.append(add_); }
+  }
   if (!items.length && !groups.length) {
+    if (bar) box.append(bar);
     box.append(emptyBox(`لا توجد ${word} بعد`, `الفرقة ${YEARS[level.year]} · الترم ${TERMS[level.term]}`));
-    if (add_) box.append(add_);
+    if (add_ && !bar) box.append(add_);
     return;
   }
   const shelf = section === "books" || section === "notes";
@@ -224,27 +248,29 @@ function drawSection(box, section, level, all, force) {
       if (!content.childElementCount) content.append(none());
       return;
     }
-    // المواد أولاً، ثم محتوى المادة المختارة
+    // كل مادة وتحتها امتحاناتها مرتبة بالسنين في صفحة واحدة
+    const byYear = (list) => {
+      const yearOf = (x) => (x.examYear || "").trim();
+      const years = [...new Set(list.map(yearOf))].sort((p, q) => (!p) - (!q) || q.localeCompare(p, "ar", { numeric: true }));
+      if (years.length === 1 && !years[0]) return [grid(list)];
+      return years.flatMap((year) => [el("h4", "yearhead", year ? `امتحانات ${year}` : "بدون سنة"), grid(list.filter((x) => yearOf(x) === year))]);
+    };
     const current = opened[section];
-    if (current !== undefined) {
-      const group = groups.find((g) => g.id === current), list = inGroup(shown, current);
-      content.replaceChildren(button("back", "→ كل المواد", () => { delete opened[section]; renderSection(section, true); }),
-        title(group, list.length), list.length ? grid(list) : none());
-      return;
-    }
-    const subjects = el("div", "subjects");
-    subjects.append(...[...groups, ...(inGroup(items, "").length ? [null] : [])].map((group) => {
+    const shownGroups = current === undefined ? [...groups, ...(inGroup(items, "").length ? [null] : [])] : [groups.find((g) => g.id === current) || null];
+    content.replaceChildren(...shownGroups.flatMap((group) => {
       const list = inGroup(shown, group?.id || "");
-      const tile = button("subject", "", () => { opened[section] = group?.id || ""; renderSection(section, true); });
-      tile.append(el("i", "", (group?.name || "…").trim()[0]), el("strong", "", group?.name || "أخرى"), el("small", "", `${list.length} ${word}`));
-      if (list.some(isNew)) tile.append(freshTag());
-      return tile;
+      return [title(group, list.length), ...(list.length ? byYear(list) : [none()])];
     }));
-    content.replaceChildren(subjects);
   };
-  input.oninput = apply;
-  search.append(el("i", "", "🔍"), input);
+  const clear = button("clear", "✕", (e) => { e.preventDefault(); input.value = ""; clear.hidden = true; apply(); input.focus(); });
+  clear.hidden = !input.value;
+  input.oninput = () => { clear.hidden = !input.value; apply(); };
+  input.enterKeyHint = "search";
+  const glass = el("i");
+  glass.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>';
+  search.append(glass, input, clear);
   box.append(search);
+  if (bar) box.append(bar);
   if (section === "exams") {
     const filter = el("div", "switch");
     [["", "الكل"], ["mid", "ميد تيرم"], ["final", "فاينل"]].forEach(([key, name], i) => filter.append(button(i ? "" : "on", name, (e) => {
@@ -256,7 +282,7 @@ function drawSection(box, section, level, all, force) {
   }
   apply();
   box.append(content);
-  if (add_) box.append(add_);
+  if (add_ && !bar) box.append(add_);
 }
 
 /* ===== البحث ===== */

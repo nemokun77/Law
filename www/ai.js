@@ -65,6 +65,57 @@ function fixArabic(pages) {
     .replace(/(^|[\s([«])([وبفك]?)ا([أإآا])ل/g, "$1$2ال$3");
   return pages.map((p) => ({ ...p, t: p.t.split("\n").map(flip).join("\n") }));
 }
+function openPdfData(data) {
+  pdfjsLib.GlobalWorkerOptions.workerSrc = "vendor/pdf.worker.min.js";
+  return pdfjsLib.getDocument({ data: toBytes(data), cMapUrl: "vendor/cmaps/", cMapPacked: true, standardFontDataUrl: "vendor/standard_fonts/" }).promise;
+}
+async function extractPages(pdf, progress) {
+  const pages = [];
+  for (let n = 1; n <= pdf.numPages; n++) {
+    const content = await (await pdf.getPage(n)).getTextContent();
+    const t = content.items.map((i) => (i.str || "") + (i.hasEOL ? "\n" : "")).join("").normalize("NFKC").replace(/[ \t]+/g, " ").trim();
+    pages.push({ p: n, t: t.slice(0, 6000) });
+    progress(n);
+  }
+  return fixArabic(pages);
+}
+const readableCount = (pages) => pages.filter((p) => (p.t.match(/[\u0621-\u064a a-zA-Z]/g) || []).length > 80).length;
+
+// تجهيز كل كتب الفرقة والترم دفعة واحدة
+async function prepareAll(level) {
+  if (!window.pdfjsLib) return;
+  const status = el("p", "mute", "جارٍ البحث عن الكتب..."), report = el("div", "report");
+  openSheet(el("h2", "", "تجهيز كتب " + levelName(level)), el("p", "mute", "لا تغلق هذه النافذة حتى تنتهي."), status, report);
+  const line = (text, sample) => {
+    const row_ = el("p", "answer", text);
+    if (sample) row_.append(el("small", "", sample));
+    report.append(row_);
+  };
+  try {
+    const books = (await db.list(levelPath("books", level))).filter((b) => b.chunks);
+    const ready = new Set((await db.list(textPath(level))).map((d) => d.book));
+    let done = 0;
+    for (const book of books) {
+      if (!$("#sheet").classList.contains("open")) return;
+      if (ready.has(book.id)) { line(`✓ ${book.title}: جاهز من قبل`); continue; }
+      const name = `${++done + ready.size} من ${books.length} · ${book.title}`;
+      try {
+        const data = await loadFile(`${levelPath("books", level)}/${book.id}`, book, (p) => (status.textContent = `${name}: تنزيل ${p}%`));
+        const pdf = await openPdfData(data);
+        const pages = await extractPages(pdf, (n) => (status.textContent = `${name}: صفحة ${n} من ${pdf.numPages}`));
+        if (readableCount(pages) < pdf.numPages * 0.5) line(`⚠️ ${book.title}: مصوّر. افتح الكتاب واضغط «تجهيز للمساعد»`);
+        else {
+          await saveBookText(level, book, pages);
+          line(`✓ ${book.title}`, (pages.find((p) => p.t.length > 200) || pages[0]).t.slice(0, 140));
+        }
+        pdf.destroy?.();
+      } catch (e) { line(`⚠️ ${book.title}: ${e.message || "تعذر التجهيز"}`); }
+    }
+    status.textContent = books.length ? "انتهى التجهيز. راجع العينات: لو كلامها غير مفهوم افتح الكتاب وأعد تجهيزه بالذكاء الاصطناعي." : "لا توجد كتب PDF لهذه الفرقة والترم.";
+  } catch (e) {
+    status.textContent = "تعذر التجهيز: " + (e.message || "تأكد من الإنترنت");
+  }
+}
 async function prepareBook(level, item, data) {
   if (!window.pdfjsLib) return;
   const status = el("p", "mute", "جارٍ قراءة الكتاب..."), preview = el("p", "answer"), actions = el("div");
@@ -74,16 +125,9 @@ async function prepareBook(level, item, data) {
     const path = `${levelPath("books", level)}/${item.id}`;
     data = data || (await loadFile(path, item, (p) => (status.textContent = `جارٍ التنزيل ${p}%`)));
     pdfjsLib.GlobalWorkerOptions.workerSrc = "vendor/pdf.worker.min.js";
-    const task = pdfjsLib.getDocument({ data: toBytes(data), cMapUrl: "vendor/cmaps/", cMapPacked: true, standardFontDataUrl: "vendor/standard_fonts/" });
-    const pdf = await task.promise, pages = [];
-    for (let n = 1; n <= pdf.numPages; n++) {
-      const content = await (await pdf.getPage(n)).getTextContent();
-      const t = content.items.map((i) => (i.str || "") + (i.hasEOL ? "\n" : "")).join("").normalize("NFKC").replace(/[ \t]+/g, " ").trim();
-      pages.push({ p: n, t: t.slice(0, 6000) });
-      status.textContent = `قراءة الصفحة ${n} من ${pdf.numPages}`;
-    }
-    pages.splice(0, pages.length, ...fixArabic(pages));
-    const readable = pages.filter((p) => (p.t.match(/[\u0621-\u064a a-zA-Z]/g) || []).length > 80).length;
+    const pdf = await openPdfData(data);
+    const pages = await extractPages(pdf, (n) => (status.textContent = `قراءة الصفحة ${n} من ${pdf.numPages}`));
+    const readable = readableCount(pages);
     const store_ = async (list, button_) => {
       button_.disabled = true;
       try {
@@ -192,7 +236,9 @@ function message(text, who) {
 const usagePath = () => `users/${user.uid}/results/_ai`;
 const recent = (times) => [...new Set(times)].filter((t) => Date.now() - t < AI_DAY);
 function showQuota() {
-  if (isAdmin) return ($("#quota").textContent = "حساب المشرف: بلا حد");
+  if (isAdmin) {
+    return $("#quota").replaceChildren("حساب المشرف: بلا حد", button("addgroup", "🤖 تجهيز كتب فرقتي للمساعد", () => prepareAll({ year: profile.year, term: profile.term })));
+  }
   aiTimes = recent(aiTimes);
   const left = Math.max(0, AI_LIMIT - aiTimes.length);
   const wait = left ? 0 : Math.ceil((AI_DAY - (Date.now() - Math.min(...aiTimes))) / 3600000);
@@ -225,7 +271,7 @@ async function ask(text) {
     const passages = await bookPassages({ year: profile.year, term: profile.term });
     const found = search_(passages, text);
     let answer;
-    if (!passages.length) answer = "لم تُجهَّز كتب لفرقتك والترم بعد.";
+    if (!passages.length) answer = isAdmin ? "لم تُجهَّز كتب هذه الفرقة بعد. اضغط زر «تجهيز كتب فرقتي للمساعد» بالأعلى." : "لم تُجهَّز كتب لفرقتك والترم بعد.";
     else if (!found.length) answer = "لم أجد هذا في كتب الكلية المرفوعة. جرّب كلمات أخرى من الكتاب. (لم يُحتسب السؤال)";
     else if (!native) answer = `معاينة: في التطبيق المثبت يجيب المساعد من هذه الصفحات:\n${found.slice(0, 3).map((f) => `• ${f.title} - ص ${f.p}`).join("\n")}`;
     else {
